@@ -82,5 +82,34 @@
       Cameras &amp; Settings
     </button>
     <button class="nav-row" data-nav="exports">
-      <span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M12 4v10M8 11l4 4
-$$
+      <span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M12 4v10M8 11l4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span>
+      Exports
+    </button>
+  </nav>
+
+  <div class="drawer-foot">
+    <div id="sync-state" class="sync-state">Online</div>
+    <div id="queue-state" class="queue-state">Queue empty</div>
+  </div>
+</aside>
+<div id="scrim" class="scrim" data-action="close-drawer"></div>
+
+<div id="sheet" class="sheet" aria-hidden="true">
+  <div class="sheet-head">
+    <span class="sheet-grip"></span>
+    <button class="icon-btn" data-action="close-sheet" aria-label="Close">× CLOSE</button>
+  </div>
+  <div class="sheet-body" id="sheet-body"></div>
+</div>
+<div id="sheet-scrim" class="scrim" data-action="close-sheet"></div>
+
+<div id="modal" class="modal" aria-hidden="true">
+  <div class="modal-card" id="modal-card"></div>
+</div>
+<div id="flash" class="flash-overlay"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="print" class="print-root"></div>
+
+<script src="/app.js" defer></script>
+</body>
+</html>
