@@ -1,0 +1,47 @@
+{
+  "name": "MST Data",
+  "short_name": "MST Data",
+  "description": "Multi-sport live photography, video and stat tracking with a real-time receiver board.",
+  "id": "/",
+  "start_url": "/?view=games",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "lang": "en-US",
+  "dir": "ltr",
+  "categories": ["sports", "productivity", "photo"],
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Live Tracker",
+      "short_name": "Tracker",
+      "url": "/?view=tracker"
+    },
+    {
+      "name": "Live Receiver",
+      "short_name": "Receiver",
+      "url": "/?view=receiver"
+    },
+    {
+      "name": "My games",
+      "short_name": "Games",
+      "url": "/?view=games"
+    }
+  ]
+}
