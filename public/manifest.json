@@ -1,6 +1,6 @@
 {
-  "name": "MST Data",
-  "short_name": "MST Data",
+  "name": "MST Live",
+  "short_name": "MST Live",
   "description": "Multi-sport live photography, video and stat tracking with a real-time receiver board.",
   "id": "/",
   "start_url": "/?view=games",
@@ -14,34 +14,12 @@
   "dir": "ltr",
   "categories": ["sports", "productivity", "photo"],
   "icons": [
-    {
-      "src": "/icons/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-maskable.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "maskable"
-    }
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icons/icon-maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
   ],
   "shortcuts": [
-    {
-      "name": "Live Tracker",
-      "short_name": "Tracker",
-      "url": "/?view=tracker"
-    },
-    {
-      "name": "Live Receiver",
-      "short_name": "Receiver",
-      "url": "/?view=receiver"
-    },
-    {
-      "name": "My games",
-      "short_name": "Games",
-      "url": "/?view=games"
-    }
+    { "name": "Live Tracker", "short_name": "Tracker", "url": "/?view=tracker" },
+    { "name": "Live Receiver", "short_name": "Receiver", "url": "/?view=receiver" },
+    { "name": "My games", "short_name": "Games", "url": "/?view=games" }
   ]
 }
