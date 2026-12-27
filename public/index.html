@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+<title>MST Data</title>
+
+<!-- iOS Safari standalone PWA -->
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="MST Data" />
+<meta name="application-name" content="MST Data" />
+<meta name="theme-color" content="#000000" />
+<meta name="color-scheme" content="dark" />
+<meta name="format-detection" content="telephone=no" />
+<meta name="description" content="Multi-sport live photography, video and stat tracking with a real-time receiver board." />
+
+<link rel="manifest" href="/manifest.json" />
+<link rel="apple-touch-icon" href="/icons/icon.svg" />
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+
+<div id="app">
+  <header class="hdr" id="hdr">
+    <button class="icon-btn" data-action="open-drawer" aria-label="Open menu">
+      <span class="burger"><span></span><span></span><span></span></span>
+    </button>
+    <h1 id="page-title">My games</h1>
+    <button class="new-pill" id="hdr-new" data-action="new-game"><span class="plus">+</span> New</button>
+  </header>
+
+  <main id="view" class="view"></main>
+</div>
+
+<!-- ============ Slide-out drawer ============ -->
+<aside id="drawer" class="drawer" aria-hidden="true">
+  <div class="drawer-top">
+    <span class="drawer-brand">MST Data</span>
+    <button class="icon-btn" data-action="close-drawer" aria-label="Close menu">×</button>
+  </div>
+
+  <div class="drawer-filter-wrap">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="11" cy="11" r="7"></circle>
+      <line x1="16.5" y1="16.5" x2="21" y2="21"></line>
+    </svg>
+    <input id="drawer-filter" class="drawer-filter" type="search" placeholder="Filter" autocomplete="off" />
+  </div>
+
+  <nav class="drawer-nav" id="drawer-nav">
+    <button class="nav-row" data-nav="tracker">
+      <span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3.2"/></svg></span>
+      Live Tracker
+    </button>
+    <button class="nav-row" data-nav="receiver">
+      <span class="nav-ico"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M7 21h10M9 9.5c1.6-1.6 4.4-1.6 6 0M11 12c.6-.6 1.4-.6 2 0"/></svg></span>
+      Live Receiver
+    </button>
+    <button class="nav-row" data-nav="games">
+      <span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M7 4h10v4a5 5 0 0 1-10 0V4Z"/><path d="M7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3"/><path d="M12 13v4M8 20h8"/></svg></span>
+      My games
+    </button>
+    <button class="nav-row" data-nav="newgame">
+      <span class="nav-ico"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18M12 13v5M9.5 15.5h5"/></svg></span>
+      New game
+    </button>
+    <button class="nav-row" data-nav="report">
+      <span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5M9 17v-3M12 17v-5M15 17v-2"/></svg></span>
+      Global report
+    </button>
+    <button class="nav-row" data-nav="rosters">
+      <span class="nav-ico"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16.5 5.5a3 3 0 0 1 0 5.6M18 14.6c2 .7 3.3 2.3 3.3 4.4"/></svg></span>
+      Rosters
+    </button>
+    <button class="nav-row" data-nav="cameras">
+      <span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.2-2h6l1.2 2h1.8A2.5 2.5 0 0 1 21 8.5v9A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5v-9Z"/><circle cx="12" cy="13" r="3.4"/></svg></span>
+      Cameras &amp; Sync
+    </button>
+    <button class="nav-row" data-nav="exports">
+      <span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M12 4v10M8 11l4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span>
+      Exports
+    </button>
+  </nav>
+
+  <div class="drawer-foot">
+    <div id="sync-state" class="sync-state">Online</div>
+    <div id="queue-state" class="queue-state">Queue empty</div>
+  </div>
+</aside>
+<div id="scrim" class="scrim" data-action="close-drawer"></div>
+
+<!-- ============ Bottom sheet ============ -->
+<div id="sheet" class="sheet" aria-hidden="true">
+  <div class="sheet-head">
+    <span class="sheet-grip"></span>
+    <button class="icon-btn" data-action="close-sheet" aria-label="Close">× CLOSE</button>
+  </div>
+  <div class="sheet-body" id="sheet-body"></div>
+</div>
+<div id="sheet-scrim" class="scrim" data-action="close-sheet"></div>
+
+<!-- ============ Modal / toast / print ============ -->
+<div id="modal" class="modal" aria-hidden="true">
+  <div class="modal-card" id="modal-card"></div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="print" class="print-root"></div>
+
+<script src="/app.js" defer></script>
+</body>
+</html>
