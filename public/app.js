@@ -4,10 +4,6 @@
    ========================================================= */
 'use strict';
 
-/* ---------------------------------------------------------
-   0. Helpers
-   --------------------------------------------------------- */
-
 const API = '/api';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -32,24 +28,22 @@ const SPORTS = [
 ];
 
 const DEFAULT_CAMERAS = ['Nikon Z6 II', 'B-Cam / Phone'];
-
 const SUBJECT_TAGS = ['COACH / SIDELINE', 'CROWD', 'SPIRIT', 'OTHER'];
-
 const DOWNS = ['1ST', '2ND', '3RD', '4TH'];
 
 const POLL_MS = 1500;
 const POLL_MS_HIDDEN = 5000;
 
 /* ---------------------------------------------------------
-   1. Sport configuration
+   Sport configuration
    --------------------------------------------------------- */
 
 const PERIOD_SEQUENCES = {
-  football: ['Q1', 'Q2', 'Q3', 'Q4', 'OT'],
-  basketball: ['Q1', 'Q2', 'Q3', 'Q4', 'OT'],
-  lacrosse: ['Q1', 'Q2', 'Q3', 'Q4', 'OT'],
+  football: ['Q1', 'Q2', 'HT', 'Q3', 'Q4', 'OT'],
+  basketball: ['Q1', 'Q2', 'HT', 'Q3', 'Q4', 'OT'],
+  lacrosse: ['Q1', 'Q2', 'HT', 'Q3', 'Q4', 'OT'],
   hockey: ['P1', 'P2', 'P3', 'OT'],
-  soccer: ['H1', 'H2', 'ET1', 'ET2', 'PK'],
+  soccer: ['H1', 'HT', 'H2', 'ET1', 'ET2', 'PK'],
   baseball: ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'OT'],
   softball: ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'OT'],
   volleyball: ['S1', 'S2', 'S3', 'S4', 'S5'],
@@ -68,14 +62,14 @@ const SPORT_ACTIONS = {
     { label: 'FREE THROW', type: 'FREE THROW', points: 1, cls: 'red' },
   ],
   baseball: [
-    { label: 'HIT', type: 'HIT', points: 0, cls: 'blue' },
-    { label: 'HOME RUN', type: 'HOME RUN', points: 1, cls: 'amber' },
     { label: 'STRIKE', type: 'STRIKE', points: 0, cls: 'red' },
+    { label: 'HIT', type: 'HIT', points: 0, cls: 'blue' },
+    { label: 'RUN', type: 'RUN', points: 1, cls: 'amber' },
   ],
   softball: [
-    { label: 'HIT', type: 'HIT', points: 0, cls: 'blue' },
-    { label: 'HOME RUN', type: 'HOME RUN', points: 1, cls: 'amber' },
     { label: 'STRIKE', type: 'STRIKE', points: 0, cls: 'red' },
+    { label: 'HIT', type: 'HIT', points: 0, cls: 'blue' },
+    { label: 'RUN', type: 'RUN', points: 1, cls: 'amber' },
   ],
   soccer: [
     { label: 'GOAL', type: 'GOAL', points: 1, cls: 'blue' },
@@ -132,6 +126,10 @@ function periodSequence(sport) {
   return PERIOD_SEQUENCES[sportKey(sport)] || PERIOD_SEQUENCES.football;
 }
 
+function findAction(sport, type) {
+  return actionsFor(sport).find((a) => a.type === type) || { label: type, type, points: 0, cls: 'blue' };
+}
+
 function actionOptionsFor(sport) {
   const set = actionsFor(sport).map((a) => a.type);
   return Array.from(new Set([...set, ...COMMON_ACTIONS]));
@@ -144,16 +142,16 @@ function allActionOptions() {
 }
 
 const isFootball = (sport) => sportKey(sport) === 'football';
+const isBaseball = (sport) => sportKey(sport) === 'baseball' || sportKey(sport) === 'softball';
 
 /* ---------------------------------------------------------
-   2. Storage
+   Storage
    --------------------------------------------------------- */
 
 const LS = {
   settings: 'mst.settings.v2',
   queue: 'mst.queue.v1',
   gameId: 'mst.gameId.v1',
-  flip: 'mst.flip.v1',
 };
 
 function loadJson(key, fallback) {
@@ -186,7 +184,7 @@ if (!Array.isArray(settings.cameras) || !settings.cameras.length) settings.camer
 function saveSettings() { saveJson(LS.settings, settings); }
 
 /* ---------------------------------------------------------
-   3. API client + offline queue
+   API client + offline queue
    --------------------------------------------------------- */
 
 let queue = loadJson(LS.queue, []);
@@ -250,7 +248,7 @@ async function api(path, { method = 'GET', body } = {}) {
 }
 
 /* ---------------------------------------------------------
-   4. Timecode engine
+   Timecode engine
    --------------------------------------------------------- */
 
 const isDropFrameRate = (fps) => Math.abs(fps - 29.97) < 0.01 || Math.abs(fps - 59.94) < 0.01;
@@ -312,24 +310,8 @@ function wallClock(epochMs) {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-function tcAnchorMs() {
-  if (!S.game || S.game.status !== 'completed') return null;
-  const last = S.events.reduce((m, e) => Math.max(m, Number(e.epoch_ms) || 0), 0);
-  if (last) return last;
-  const u = Date.parse(S.game.updated_at || '');
-  return Number.isFinite(u) ? u : null;
-}
-
-function currentTc() {
-  const anchor = tcAnchorMs();
-  if (anchor !== null) return tcString(anchor);
-  return tcString(Date.now() + Number(settings.camera_offset_ms || 0));
-}
-
-const isFinal = () => !!S.game && S.game.status === 'completed';
-
 /* ---------------------------------------------------------
-   5. App state
+   App state
    --------------------------------------------------------- */
 
 const S = {
@@ -341,7 +323,6 @@ const S = {
   subject: 'PLAYER',
   team: 'A',
   jersey: 0,
-  flip: loadJson(LS.flip, false),
   lastEpoch: 0,
   lastEvent: null,
   receiverFilter: 'all',
@@ -349,12 +330,10 @@ const S = {
   pollTimer: null,
   newRowIds: new Set(),
   reportEvents: [],
-  wakeLockSentinel: null,
   practice: false,
   practiceSport: 'Football',
+  wakeLockSentinel: null,
 };
-
-const NAV_STACK = ['home'];
 
 const VIEW_TITLES = {
   home: 'MST Live',
@@ -368,12 +347,8 @@ const VIEW_TITLES = {
   exports: 'Exports',
 };
 
-const KP = { team: 'A', value: '' };
-
-const isPractice = () => S.practice;
-
 /* ---------------------------------------------------------
-   6. Small UI utilities
+   UI utilities
    --------------------------------------------------------- */
 
 let toastTimer = null;
@@ -384,16 +359,6 @@ function toast(message) {
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
-}
-
-let flashTimer = null;
-function flashScreen(color = '#d99b26') {
-  const el = $('#flash');
-  if (!el) return;
-  el.style.background = color;
-  el.classList.add('on');
-  clearTimeout(flashTimer);
-  flashTimer = setTimeout(() => el.classList.remove('on'), 380);
 }
 
 function openModal(html) {
@@ -427,7 +392,7 @@ function askDeleteGame(id) {
   if (!id) return;
   confirmModal({
     title: 'Delete game?',
-    body: 'This permanently removes the game and every event attached to it from the database, freeing that storage. It cannot be undone.',
+    body: 'This permanently deletes the game and every event attached to it from the database. This cannot be undone.',
     confirmLabel: 'Delete',
     danger: true,
     onConfirm: async () => {
@@ -438,8 +403,7 @@ function askDeleteGame(id) {
         saveJson(LS.gameId, null);
       }
       toast('Game deleted');
-      if (S.view === 'tracker' || S.view === 'receiver') go('home');
-      else render();
+      render();
     },
   });
 }
@@ -465,7 +429,7 @@ function slug(text) {
 }
 
 /* ---------------------------------------------------------
-   7. Routing + back stack
+   Routing — real history so Safari's back button works
    --------------------------------------------------------- */
 
 function resolveInitialView() {
@@ -479,103 +443,27 @@ function resolveInitialView() {
 function go(view, { push = true } = {}) {
   if (!VIEW_TITLES[view]) view = 'home';
   S.view = view;
-  if (push && NAV_STACK[NAV_STACK.length - 1] !== view) NAV_STACK.push(view);
 
   const url = new URL(location.href);
   url.searchParams.set('view', view);
-  if (S.game && !isPractice() && (view === 'tracker' || view === 'receiver')) url.searchParams.set('game', S.game.id);
+  if (S.game && (view === 'tracker' || view === 'receiver')) url.searchParams.set('game', S.game.id);
   else url.searchParams.delete('game');
-  history.replaceState({}, '', url);
+
+  const depth = (history.state?.depth ?? 0) + (push ? 1 : 0);
+  if (push) history.pushState({ view, depth }, '', url);
+  else history.replaceState({ view, depth }, '', url);
 
   render();
   window.scrollTo({ top: 0 });
 }
 
 function back() {
-  if (NAV_STACK.length > 1) NAV_STACK.pop();
-  const view = NAV_STACK[NAV_STACK.length - 1] || 'home';
-  S.view = view;
-  const url = new URL(location.href);
-  url.searchParams.set('view', view);
-  history.replaceState({}, '', url);
-  render();
-  window.scrollTo({ top: 0 });
+  if ((history.state?.depth ?? 0) > 0) history.back();
+  else go('home', { push: false });
 }
 
 /* ---------------------------------------------------------
-   8. Practice mode
-   --------------------------------------------------------- */
-
-function practiceGame(sport) {
-  const now = new Date().toISOString();
-  return {
-    id: 'practice',
-    sport,
-    title: 'Practice',
-    location: 'Practice board',
-    start_datetime: now,
-    team_a_name: 'TEAM A',
-    team_b_name: 'TEAM B',
-    score_a: 0,
-    score_b: 0,
-    period: periodSequence(sport)[0],
-    down_state: isFootball(sport) ? '1ST' : null,
-    camera_name: settings.camera_name,
-    capture_mode: settings.capture_mode,
-    status: 'active',
-    camera_offset_ms: Number(settings.camera_offset_ms) || 0,
-    timecode_fps: settings.timecode_fps,
-    drop_frame: settings.drop_frame,
-    roster_a_id: null,
-    roster_b_id: null,
-    created_at: now,
-    updated_at: now,
-  };
-}
-
-function enterPractice(sport) {
-  S.practice = true;
-  S.practiceSport = sport || 'Football';
-  S.game = practiceGame(S.practiceSport);
-  S.events = [];
-  S.lastEvent = null;
-  S.lastEpoch = 0;
-  S.team = 'A';
-  S.jersey = 0;
-  S.rating = 3;
-  S.subject = 'PLAYER';
-  vibrate(20);
-  go('tracker');
-  toast('Practice — nothing is saved');
-}
-
-async function exitPractice() {
-  S.practice = false;
-  S.game = null;
-  S.events = [];
-  S.lastEvent = null;
-  S.lastEpoch = 0;
-  const id = loadJson(LS.gameId, null);
-  if (id) {
-    try { await loadGame(id); } catch { /* ignore */ }
-  }
-  go('home');
-  toast('Practice ended');
-}
-
-function openPracticePicker() {
-  openModal(`
-    <h2>Practice board</h2>
-    <p>Nothing is saved and no data is sent to the server. Pick a sport to warm up.</p>
-    <div class="kp-periods" style="gap:8px">
-      ${SPORTS.map((s) => `<button data-action="practice-start" data-sport="${esc(s)}">${esc(s)}</button>`).join('')}
-    </div>
-    <button class="btn ghost block" data-action="modal-cancel" style="margin-top:16px">Cancel</button>
-  `);
-}
-
-/* ---------------------------------------------------------
-   9. Data loading
+   Data loading
    --------------------------------------------------------- */
 
 async function loadRosters() {
@@ -635,15 +523,8 @@ function playerForJersey(jersey) {
   return roster.players.find((p) => String(p.jersey) === key) || null;
 }
 
-function orderedTeams() {
-  const g = S.game || {};
-  const a = { key: 'A', name: g.team_a_name || 'Team A', score: Number(g.score_a) || 0 };
-  const b = { key: 'B', name: g.team_b_name || 'Team B', score: Number(g.score_b) || 0 };
-  return S.flip ? [b, a] : [a, b];
-}
-
 /* ---------------------------------------------------------
-   10. Rendering shell
+   Render
    --------------------------------------------------------- */
 
 function render() {
@@ -655,10 +536,13 @@ function render() {
 
   const left = $('#hdr-left');
   if (left) {
-    if (NAV_STACK.length > 1) {
+    const depth = history.state?.depth ?? 0;
+    if (depth > 0) {
+      left.dataset.action = 'back';
       left.innerHTML = '<span class="back-chev">‹</span>';
       left.setAttribute('aria-label', 'Back');
     } else {
+      left.dataset.action = 'open-drawer';
       left.innerHTML = '<span class="burger"><span></span><span></span><span></span></span>';
       left.setAttribute('aria-label', 'Menu');
     }
@@ -672,7 +556,6 @@ function render() {
   if (!view) return;
 
   switch (S.view) {
-    case 'home': view.innerHTML = homeView(); break;
     case 'tracker': view.innerHTML = trackerView(); break;
     case 'receiver': view.innerHTML = receiverView(); break;
     case 'newgame': view.innerHTML = newGameView(); break;
@@ -680,7 +563,8 @@ function render() {
     case 'rosters': view.innerHTML = rostersView(); break;
     case 'cameras': view.innerHTML = camerasView(); break;
     case 'exports': view.innerHTML = exportsView(); break;
-    default: view.innerHTML = gamesView(); break;
+    case 'games': view.innerHTML = gamesView(); break;
+    default: view.innerHTML = homeView(); break;
   }
 
   afterRender();
@@ -697,21 +581,18 @@ function afterRender() {
   } else {
     stopPolling();
   }
-  updateClocks();
 }
 
 /* ---------------------------------------------------------
-   11. View — Home
+   View — Home
    --------------------------------------------------------- */
 
 function homeView() {
-  const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-
   return `
     <div class="home">
       <div class="home-hero">
         <div class="home-brand">MST Live</div>
-        <div class="home-sub">${esc(today)}</div>
+        <div class="home-sub">${esc(new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</div>
       </div>
 
       <div id="home-resume"></div>
@@ -750,16 +631,16 @@ async function refreshHome() {
   const recent = $('#home-recent');
   if (!resume || !recent) return;
 
-  if (S.game && S.game.status === 'active' && !isPractice()) {
+  if (S.game && S.game.status === 'active' && !S.practice) {
     const g = S.game;
     resume.innerHTML = `
       <button class="resume-card" data-action="resume-game">
         <div class="resume-top">
           <span class="live-dot"><i></i>LIVE</span>
-          <span class="resume-period">${esc(g.period || '')}${isFootball(g.sport) && g.down_state ? ' · ' + esc(g.down_state) : ''}</span>
+          <span class="resume-period">${esc(g.period || '')}</span>
         </div>
         <div class="resume-title">${esc(g.team_a_name)} vs ${esc(g.team_b_name)}</div>
-        <div class="resume-score">${Number(g.score_a) || 0} <span>–</span> ${Number(g.score_b) || 0}</div>
+        <div class="resume-score">${Number(g.score_a) || 0}<span> – </span>${Number(g.score_b) || 0}</div>
         <div class="resume-cta">Tap to resume →</div>
       </button>`;
   } else {
@@ -772,14 +653,18 @@ async function refreshHome() {
     recent.innerHTML = games.length
       ? games.map(gameCardHtml).join('')
       : `<div class="empty">No games yet.<br />Tap <b>New game</b> to set one up.</div>`;
-  } catch (err) {
-    recent.innerHTML = `<div class="empty">Could not load games.<br />${esc(err.message)}</div>`;
+  } catch {
+    recent.innerHTML = `<div class="empty">Could not load games.</div>`;
   }
 }
 
 /* ---------------------------------------------------------
-   12. View — My games
+   View — My games
    --------------------------------------------------------- */
+
+function gamesView() {
+  return `<div id="games-list"><div class="empty">Loading games…</div></div>`;
+}
 
 function gameCardHtml(g) {
   return `
@@ -790,17 +675,13 @@ function gameCardHtml(g) {
       </div>
       <div class="gc-mid">${esc(formatDate(g.start_datetime))} · ${esc(formatTime(g.start_datetime))} · ${esc(g.sport)}</div>
       <div class="gc-bot">
-        <span>${esc(g.location || 'No location')} · ${g.status === 'active' ? 'Active' : 'Final'}</span>
+        <span>${esc(g.location || 'No location')} · ${g.status === 'active' ? 'Active' : 'Report ready'}</span>
         ${g.status === 'active' ? '<i class="dot live"></i>' : ''}
       </div>
       <button class="gc-del" data-action="delete-game" data-id="${esc(g.id)}" aria-label="Delete game">
-        <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>
       </button>
     </div>`;
-}
-
-function gamesView() {
-  return `<div id="games-list"><div class="empty">Loading games…</div></div>`;
 }
 
 async function refreshGames() {
@@ -841,7 +722,7 @@ function formatTime(iso) {
 }
 
 /* ---------------------------------------------------------
-   13. View — New game
+   View — New game
    --------------------------------------------------------- */
 
 function newGameView() {
@@ -849,9 +730,11 @@ function newGameView() {
   now.setSeconds(0, 0);
   const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
-  const rosterOptions = () =>
+  const rosterOptions = (selected) =>
     `<option value="">— none —</option>` +
-    S.rosters.map((r) => `<option value="${esc(r.id)}">${esc(r.team_name)} (${esc(r.sport)})</option>`).join('');
+    S.rosters
+      .map((r) => `<option value="${esc(r.id)}" ${r.id === selected ? 'selected' : ''}>${esc(r.team_name)} (${esc(r.sport)})</option>`)
+      .join('');
 
   return `
     <form id="newgame-form" autocomplete="off">
@@ -885,22 +768,23 @@ function newGameView() {
 
       <div class="field">
         <label for="ng-ra">Roster — Team A</label>
-        <select id="ng-ra" name="roster_a_id">${rosterOptions()}</select>
+        <select id="ng-ra" name="roster_a_id">${rosterOptions('')}</select>
       </div>
 
       <div class="field">
         <label for="ng-rb">Roster — Team B</label>
-        <select id="ng-rb" name="roster_b_id">${rosterOptions()}</select>
+        <select id="ng-rb" name="roster_b_id">${rosterOptions('')}</select>
       </div>
 
       <div class="field">
         <label for="ng-cam">Camera</label>
-        <select id="ng-cam" name="camera_name">
-          ${settings.cameras.map((c) => `<option value="${esc(c)}" ${c === settings.camera_name ? 'selected' : ''}>${esc(c)}</option>`).join('')}
-        </select>
+        <input id="ng-cam" name="camera_name" value="${esc(settings.camera_name)}" />
       </div>
 
       <button class="btn amber block" type="submit" style="margin-top:6px">Create game</button>
+      <button class="btn ghost block" type="button" data-action="nav" data-nav="rosters" style="margin-top:8px">
+        Manage rosters…
+      </button>
     </form>
   `;
 }
@@ -928,10 +812,12 @@ async function submitNewGame(form) {
   const data = await api('/games', { method: 'POST', body });
   if (data.queued) { toast('Offline — game queued'); return; }
 
+  S.practice = false;
   S.game = data.game;
   S.events = [];
   S.lastEpoch = 0;
   S.lastEvent = null;
+  S.team = 'A';
   saveJson(LS.gameId, S.game.id);
   syncSettingsFromGame();
   toast('Game created');
@@ -939,7 +825,7 @@ async function submitNewGame(form) {
 }
 
 /* ---------------------------------------------------------
-   14. View — Live Tracker
+   View — Live Tracker
    --------------------------------------------------------- */
 
 function trackerView() {
@@ -953,60 +839,67 @@ function trackerView() {
   }
 
   const g = S.game;
-  const final = isFinal();
-  const acts = actionsFor(g.sport);
-  const teams = orderedTeams();
+  const football = isFootball(g.sport);
+  const video = settings.capture_mode === 'VIDEO';
+  const actions = actionsFor(g.sport);
+  const frozen = g.status === 'completed';
 
   return `
     <div class="tracker">
-      ${isPractice() ? `
-        <div class="practice-banner">
-          <span>PRACTICE · ${esc(g.sport)} · nothing saved</span>
-          <button data-action="exit-practice">EXIT</button>
-        </div>` : ''}
+      ${S.practice ? `<div class="practice-banner">PRACTICE — nothing is saved<button data-action="exit-practice">EXIT</button></div>` : ''}
+      ${frozen ? `<div class="practice-banner" style="border-color:var(--line);background:var(--surface-2);color:var(--text-dim)">FINAL — timecode stopped<button data-action="reopen-game" style="border-color:var(--line);color:var(--text-dim)">REOPEN</button></div>` : ''}
 
       <div class="tk-top">
         <button class="pill set" data-action="open-keypad">SET</button>
-
         <div class="scoreline">
-          <button class="team-name ${S.team === teams[0].key ? 'active' : ''}" data-action="set-team" data-team="${teams[0].key}">${esc(teams[0].name)}</button>
-          <span class="score" id="score-${teams[0].key}">${teams[0].score}</span>
-          <button class="swap-btn" data-action="swap-sides" aria-label="Switch sides">⇄</button>
-          <span class="score" id="score-${teams[1].key}">${teams[1].score}</span>
-          <button class="team-name ${S.team === teams[1].key ? 'active' : ''}" data-action="set-team" data-team="${teams[1].key}">${esc(teams[1].name)}</button>
+          <button class="team-name ${S.team === 'A' ? 'active' : ''}" data-action="set-team" data-team="A">${esc(g.team_a_name)}</button>
+          <span class="score" id="score-a">${Number(g.score_a) || 0}</span>
+          <span class="score" id="score-b">${Number(g.score_b) || 0}</span>
+          <button class="team-name ${S.team === 'B' ? 'active' : ''}" data-action="set-team" data-team="B">${esc(g.team_b_name)}</button>
         </div>
-
         <button class="pill period" id="period-pill" data-action="cycle-period">${esc(g.period || 'Q1')}</button>
       </div>
 
       <div class="tc-line">
-        <span class="tc js-tc ${final ? 'frozen' : ''}">${currentTc()}</span>
+        <span class="tc js-tc ${frozen ? 'frozen' : ''}">${currentTc()}</span>
         <div class="mode-toggle">
-          <button data-action="set-mode" data-mode="PHOTO" class="${settings.capture_mode === 'PHOTO' ? 'on' : ''}" aria-label="Photo">
-            <svg viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.2-2h6l1.2 2h1.8A2.5 2.5 0 0 1 21 8.5v9A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5v-9Z"/><circle cx="12" cy="13" r="3.2"/></svg>
+          <button data-action="set-mode" data-mode="PHOTO" class="${!video ? 'on' : ''}" aria-label="Photo">
+            <svg viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.2-2h6l1.2 2h1.8A2.5 2.5 0 0 1 21 8.5v9A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5v-9Z"/><circle cx="12" cy="13" r="3.4"/></svg>
           </button>
-          <button data-action="set-mode" data-mode="VIDEO" class="${settings.capture_mode === 'VIDEO' ? 'on' : ''}" aria-label="Video">
+          <button data-action="set-mode" data-mode="VIDEO" class="${video ? 'on' : ''}" aria-label="Video">
             <svg viewBox="0 0 24 24"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3z"/></svg>
           </button>
         </div>
-        <span class="badge">${final ? 'FINAL' : esc(shortCam(settings.camera_name))}</span>
+        <button class="sheet-trigger" data-action="open-sheet" aria-label="More">•••</button>
       </div>
 
       <div class="action-row">
-        ${acts.map((a) => `<button class="act ${a.cls}" data-action="log" data-type="${esc(a.type)}" data-points="${a.points}">${esc(a.label)}</button>`).join('')}
+        ${actions
+          .map(
+            (a) => `<button class="act ${a.cls}" data-action="log" data-type="${esc(a.type)}" data-points="${a.points}">${esc(a.label)}</button>`
+          )
+          .join('')}
       </div>
 
       <div class="hero-row">
         <button class="hero hero-shot" data-action="log" data-type="HERO SHOT" data-points="0">HERO SHOT<span>PHOTO / BURST</span></button>
-        <button class="hero reel" data-action="log" data-type="REEL CLIP" data-points="0">REEL CLIP<span>VIDEO / HIGHLIGHT</span></button>
+        ${
+          video
+            ? `<button class="hero reel" data-action="log" data-type="REEL CLIP" data-points="0">REEL CLIP<span>VIDEO / HIGHLIGHT</span></button>`
+            : `<button class="hero bigplay" data-action="log" data-type="BIG PLAY" data-points="0">BIG PLAY<span>KEY MOMENT</span></button>`
+        }
       </div>
 
       <div class="rating-bar">
-        ${[1, 2, 3, 4, 5].map((n) => `<button data-action="set-rating" data-rating="${n}" class="${S.rating === n ? 'on' : ''}">${n}</button>`).join('')}
+        ${[1, 2, 3, 4, 5]
+          .map((n) => `<button data-action="set-rating" data-rating="${n}" class="${S.rating === n ? 'on' : ''}">${n}</button>`)
+          .join('')}
       </div>
 
       <div class="subject-pills">
-        ${SUBJECT_TAGS.map((t) => `<button data-action="set-subject" data-subject="${esc(t)}" class="${S.subject === t ? 'on' : ''}">${esc(t)}</button>`).join('')}
+        ${SUBJECT_TAGS.map(
+          (t) => `<button data-action="set-subject" data-subject="${esc(t)}" class="${S.subject === t ? 'on' : ''}">${esc(t)}</button>`
+        ).join('')}
       </div>
 
       <div class="ruler">
@@ -1017,30 +910,32 @@ function trackerView() {
       </div>
       <div class="jersey-name" id="jersey-name">${esc(playerForJersey(S.jersey)?.name || 'No roster match')}</div>
 
-      <div class="bottom-split">
-        <button class="big" data-action="log" data-type="BIG PLAY" data-points="0">BIG PLAY</button>
+      <div class="bottom-split ${video ? '' : 'two'}">
+        ${video ? `<button class="big" data-action="log" data-type="BIG PLAY" data-points="0">BIG PLAY</button>` : ''}
         <button class="good" data-action="log" data-type="GOOD TAKE" data-points="0">GOOD TAKE</button>
         <button class="undo" data-action="undo">UNDO</button>
       </div>
 
-      <div class="status-line" id="status-line">${lastLine()}</div>
+      <div class="status-line" id="status-line">${statusLine()}</div>
     </div>
   `;
 }
 
-function shortCam(name) {
-  const s = String(name || '');
-  if (/nikon z6/i.test(s)) return 'Z6 II';
-  return s.length > 12 ? s.slice(0, 12) : s;
-}
-
-function lastLine() {
+function statusLine() {
+  const bits = [];
+  if (S.game && isBaseball(S.game.sport)) {
+    const strikes = S.events.filter(
+      (e) => e.action_type === 'STRIKE' && e.period === S.game.period && e.team === S.team
+    ).length;
+    bits.push(`STRIKES ${strikes}`);
+  }
   const e = S.lastEvent;
-  if (!e) return 'Last: —';
-  const bits = [`Last: ${e.wall_time_display || ''}`];
-  if (e.jersey_number) bits.push(`#${e.jersey_number}`);
-  bits.push(e.action_type);
-  return esc(bits.join(' · '));
+  if (e) {
+    bits.push(`Last ${e.wall_time_display || ''}${e.jersey_number ? ' · #' + e.jersey_number : ''} · ${e.action_type}`);
+  } else {
+    bits.push('Last: —');
+  }
+  return esc(bits.join('  ·  '));
 }
 
 function updateJerseyUi() {
@@ -1059,65 +954,64 @@ function updateJerseyUi() {
   if (name) name.textContent = playerForJersey(val)?.name || 'No roster match';
 }
 
+/* ==== END OF PART 1 — Part 2 continues directly below this line ==== */
 /* ---------------------------------------------------------
-   15. Instant score / period updates
+   Timecode anchor — freezes once a game is final
    --------------------------------------------------------- */
 
-function paintScore(teamKey) {
-  const el = $(`#score-${teamKey}`);
-  if (!el || !S.game) return;
-  el.textContent = teamKey === 'A' ? Number(S.game.score_a) || 0 : Number(S.game.score_b) || 0;
+function tcAnchorMs() {
+  if (!S.game) return null;
+  if (S.game.status !== 'completed') return null;
+  const last = S.events.reduce((m, e) => Math.max(m, Number(e.epoch_ms) || 0), 0);
+  if (last) return last;
+  const u = Date.parse(S.game.updated_at || '');
+  return Number.isFinite(u) ? u : null;
 }
 
-function paintPeriod() {
-  const el = $('#period-pill');
-  if (el && S.game) el.textContent = S.game.period || 'Q1';
-}
-
-function paintStatus() {
-  const el = $('#status-line');
-  if (el) el.innerHTML = lastLine();
-}
-
-function setPeriod(next) {
-  if (!S.game) return;
-  S.game.period = next;
-  paintPeriod();
-  vibrate(10);
-  patchGame({ period: next }, { silent: true, noRender: true });
-}
-
-function cyclePeriod(dir = 1) {
-  if (!S.game) return;
-  const seq = periodSequence(S.game.sport);
-  const idx = seq.indexOf(S.game.period);
-  const next = seq[clamp((idx < 0 ? 0 : idx) + dir, 0, seq.length - 1)];
-  setPeriod(next);
-}
-
-function setScore(teamKey, value) {
-  if (!S.game) return;
-  const v = Math.max(0, Math.floor(Number(value) || 0));
-  if (teamKey === 'A') S.game.score_a = v;
-  else S.game.score_b = v;
-  paintScore(teamKey);
-  patchGame({ [teamKey === 'A' ? 'score_a' : 'score_b']: v }, { silent: true, noRender: true });
+function currentTc() {
+  const anchor = tcAnchorMs();
+  if (anchor !== null) return tcString(anchor);
+  return tcString(Date.now() + Number(settings.camera_offset_ms || 0));
 }
 
 /* ---------------------------------------------------------
-   16. Logging events
+   Logging events
    --------------------------------------------------------- */
+
+function setScoreDom() {
+  if (!S.game) return;
+  const a = $('#score-a');
+  const b = $('#score-b');
+  if (a) a.textContent = Number(S.game.score_a) || 0;
+  if (b) b.textContent = Number(S.game.score_b) || 0;
+}
+
+function flashTarget() {
+  const el = document.activeElement;
+  if (el && el.classList) {
+    el.classList.remove('flash');
+    void el.offsetWidth;
+    el.classList.add('flash');
+  }
+}
 
 async function logEvent(actionType, points) {
   if (!S.game) { toast('No active game'); return; }
-  if (isFinal()) { toast('Game is final — reopen to log'); return; }
+  if (S.game.status === 'completed') { toast('Game is final — reopen to log'); return; }
 
   vibrate(15);
   flashTarget();
 
   const now = Date.now();
   const epoch = now + Number(settings.camera_offset_ms || 0);
-  const isVideo = actionType === 'REEL CLIP' ? true : actionType === 'HERO SHOT' ? false : settings.capture_mode === 'VIDEO';
+  const action = findAction(S.game.sport, actionType);
+  const delta = Number(points) || 0;
+
+  const mode =
+    actionType === 'REEL CLIP' ? 'VIDEO'
+    : actionType === 'HERO SHOT' ? 'PHOTO'
+    : settings.capture_mode;
+
   const player = playerForJersey(S.jersey);
 
   const body = {
@@ -1131,51 +1025,43 @@ async function logEvent(actionType, points) {
     action_type: actionType,
     rating: S.rating,
     camera_name: settings.camera_name,
-    capture_mode: isVideo ? 'VIDEO' : 'PHOTO',
-    points_delta: Number(points) || 0,
+    capture_mode: mode,
+    points_delta: delta,
     period: S.game.period,
     down_state: isFootball(S.game.sport) ? S.game.down_state : null,
     event_iso: new Date(now).toISOString().slice(0, 19) + 'Z',
     wall_time_display: wallClock(now),
     timecode_hmsf: tcString(epoch),
-    duration_frames: isVideo ? Math.round(settings.timecode_fps * 5) : 0,
+    duration_frames: mode === 'VIDEO' ? Math.round(settings.timecode_fps * 5) : 0,
     epoch_ms: epoch,
     note: '',
   };
 
-  const optimistic = { ...body };
-  S.events.push(optimistic);
-  S.lastEvent = optimistic;
+  S.events.push(body);
+  S.lastEvent = body;
   S.lastEpoch = Math.max(S.lastEpoch, epoch);
 
-  if (body.points_delta) {
-    if (S.team === 'A') S.game.score_a = (Number(S.game.score_a) || 0) + body.points_delta;
-    else S.game.score_b = (Number(S.game.score_b) || 0) + body.points_delta;
-    paintScore(S.team);
+  if (delta) {
+    if (S.team === 'A') S.game.score_a = (Number(S.game.score_a) || 0) + delta;
+    else S.game.score_b = (Number(S.game.score_b) || 0) + delta;
+    setScoreDom();
   }
-  paintStatus();
 
-  if (isPractice()) return;
+  const sl = $('#status-line');
+  if (sl) sl.innerHTML = statusLine();
+
+  if (S.practice) return;
 
   try {
     const data = await api('/events', { method: 'POST', body });
     if (data.queued) { toast('Queued offline'); return; }
     if (data.game) {
-      S.game = { ...S.game, ...data.game };
-      paintScore('A');
-      paintScore('B');
+      S.game.score_a = data.game.score_a;
+      S.game.score_b = data.game.score_b;
+      setScoreDom();
     }
   } catch (err) {
     toast(err.message || 'Save failed');
-  }
-}
-
-function flashTarget() {
-  const el = document.activeElement;
-  if (el && el.classList) {
-    el.classList.remove('flash');
-    void el.offsetWidth;
-    el.classList.add('flash');
   }
 }
 
@@ -1188,20 +1074,21 @@ async function undoLast() {
   if (target.points_delta) {
     if (target.team === 'A') S.game.score_a = Math.max(0, (Number(S.game.score_a) || 0) - target.points_delta);
     if (target.team === 'B') S.game.score_b = Math.max(0, (Number(S.game.score_b) || 0) - target.points_delta);
-    paintScore('A');
-    paintScore('B');
+    setScoreDom();
   }
   S.lastEvent = S.events.length ? S.events[S.events.length - 1] : null;
-  paintStatus();
 
-  if (isPractice()) { toast('Undone'); return; }
+  const sl = $('#status-line');
+  if (sl) sl.innerHTML = statusLine();
+
+  if (S.practice) { toast('Undone'); return; }
 
   try {
     const data = await api(`/events/${encodeURIComponent(target.id)}`, { method: 'DELETE' });
     if (data.game) {
-      S.game = { ...S.game, ...data.game };
-      paintScore('A');
-      paintScore('B');
+      S.game.score_a = data.game.score_a;
+      S.game.score_b = data.game.score_b;
+      setScoreDom();
     }
     toast('Undone');
   } catch (err) {
@@ -1210,52 +1097,138 @@ async function undoLast() {
 }
 
 /* ---------------------------------------------------------
-   17. Game mutations
+   Game mutations
    --------------------------------------------------------- */
 
-async function patchGame(patch, { silent = false, noRender = false } = {}) {
+async function patchGame(patch, { silent = false } = {}) {
   if (!S.game) return;
   S.game = { ...S.game, ...patch };
-  if (!noRender) render();
-
-  if (isPractice()) return;
-
+  if (S.practice) return;
   try {
     const data = await api(`/games/${encodeURIComponent(S.game.id)}`, { method: 'PATCH', body: patch });
-    if (data.game && !noRender) {
-      S.game = { ...S.game, ...data.game };
-      render();
-    }
+    if (data.game) S.game = { ...S.game, ...data.game };
   } catch (err) {
     if (!silent) toast(err.message || 'Update failed');
   }
 }
 
-function swapSides() {
-  S.flip = !S.flip;
-  saveJson(LS.flip, S.flip);
+function cyclePeriod(dir = 1) {
+  if (!S.game) return;
+  const seq = periodSequence(S.game.sport);
+  const idx = seq.indexOf(S.game.period);
+  const next = seq[clamp((idx < 0 ? 0 : idx) + dir, 0, seq.length - 1)];
+  if (next === S.game.period) return;
+
+  S.game.period = next;
+  const pill = $('#period-pill');
+  if (pill) pill.textContent = next;
   vibrate(10);
-  render();
+  patchGame({ period: next }, { silent: true });
+
+  const sl = $('#status-line');
+  if (sl) sl.innerHTML = statusLine();
+}
+
+function cycleDown(dir = 1) {
+  if (!S.game) return;
+  const idx = DOWNS.indexOf(S.game.down_state || '1ST');
+  const next = DOWNS[clamp((idx < 0 ? 0 : idx) + dir, 0, DOWNS.length - 1)];
+  S.game.down_state = next;
+  vibrate(10);
+  patchGame({ down_state: next }, { silent: true });
+  refreshSheet();
 }
 
 async function endGame() {
   if (!S.game) return;
-  if (isPractice()) { toast('Practice ended'); await exitPractice(); return; }
+  if (S.practice) { toast('Practice — nothing to end'); return; }
   await patchGame({ status: 'completed' }, { silent: true });
-  toast('Game ended — timecode stopped');
+  toast('Game ended');
   go('exports');
 }
 
 async function reopenGame() {
   if (!S.game) return;
   await patchGame({ status: 'active' }, { silent: true });
+  render();
   toast('Game reopened');
-  go('tracker');
 }
 
 /* ---------------------------------------------------------
-   18. Score keypad (SET)
+   Practice mode — no writes, no network
    --------------------------------------------------------- */
+
+function practiceGame(sport) {
+  const now = new Date().toISOString();
+  return {
+    id: 'practice',
+    sport,
+    title: 'Practice',
+    location: 'Practice',
+    start_datetime: now,
+    team_a_name: 'TEAM A',
+    team_b_name: 'TEAM B',
+    score_a: 0,
+    score_b: 0,
+    period: periodSequence(sport)[0],
+    down_state: isFootball(sport) ? '1ST' : null,
+    camera_name: settings.camera_name,
+    capture_mode: settings.capture_mode,
+    status: 'active',
+    camera_offset_ms: settings.camera_offset_ms,
+    timecode_fps: settings.timecode_fps,
+    drop_frame: settings.drop_frame,
+    roster_a_id: null,
+    roster_b_id: null,
+    created_at: now,
+    updated_at: now,
+  };
+}
+
+function enterPractice(sport) {
+  S.practice = true;
+  S.practiceSport = sport;
+  S.game = practiceGame(sport);
+  S.events = [];
+  S.lastEvent = null;
+  S.lastEpoch = 0;
+  S.team = 'A';
+  S.jersey = 0;
+  S.rating = 3;
+  S.subject = 'PLAYER';
+  closeModal();
+  go('tracker');
+  toast('Practice — nothing is saved');
+}
+
+async function exitPractice() {
+  S.practice = false;
+  S.game = null;
+  S.events = [];
+  S.lastEvent = null;
+  const id = loadJson(LS.gameId, null);
+  if (id) {
+    try { await loadGame(id); } catch { S.game = null; }
+  }
+  go('home');
+}
+
+function openPracticePicker() {
+  openModal(`
+    <h2>Practice board</h2>
+    <p>Nothing is saved and no data is sent. Pick a sport to warm up.</p>
+    <div class="kp-periods" style="margin-bottom:16px">
+      ${SPORTS.map((s) => `<button data-action="practice-start" data-sport="${esc(s)}">${esc(s)}</button>`).join('')}
+    </div>
+    <button class="btn ghost block" data-action="modal-cancel">Cancel</button>
+  `);
+}
+
+/* ---------------------------------------------------------
+   Score keypad
+   --------------------------------------------------------- */
+
+const KP = { team: 'A', value: '' };
 
 function openKeypad() {
   if (!S.game) { toast('No active game'); return; }
@@ -1297,18 +1270,30 @@ function renderKeypad() {
         ${seq.map((p) => `<button data-action="kp-period" data-p="${esc(p)}" class="${g.period === p ? 'on' : ''}">${esc(p)}</button>`).join('')}
       </div>
 
-      ${isFootball(g.sport) ? `
-        <div class="kp-periods">
-          ${DOWNS.map((d) => `<button data-action="kp-down" data-d="${d}" class="${g.down_state === d ? 'on' : ''}">${d}</button>`).join('')}
-        </div>` : ''}
+      ${isFootball(g.sport) ? `<div class="kp-periods">${DOWNS.map((d) => `<button data-action="kp-down" data-d="${d}" class="${g.down_state === d ? 'on' : ''}">${esc(d)}</button>`).join('')}</div>` : ''}
 
       <button class="btn ghost block" data-action="modal-cancel">Close</button>
     </div>
   `;
 }
 
+async function applyKeypad() {
+  if (!S.game) return;
+  const value = KP.value === '' ? null : Number(KP.value);
+  if (value === null) { closeModal(); return; }
+
+  const patch = KP.team === 'A' ? { score_a: value } : { score_b: value };
+  if (KP.team === 'A') S.game.score_a = value;
+  else S.game.score_b = value;
+
+  setScoreDom();
+  closeModal();
+  await patchGame(patch, { silent: true });
+  toast(`Score set to ${value}`);
+}
+
 /* ---------------------------------------------------------
-   19. Bottom sheet
+   Bottom sheet
    --------------------------------------------------------- */
 
 function openSheet() {
@@ -1325,9 +1310,14 @@ function closeSheet() {
   $('#sheet-scrim').classList.remove('show');
 }
 
+function refreshSheet() {
+  if ($('#sheet').classList.contains('open')) $('#sheet-body').innerHTML = sheetHtml();
+}
+
 function sheetHtml() {
+  const cams = settings.cameras.length ? settings.cameras : DEFAULT_CAMERAS;
   const fps = Number(settings.timecode_fps);
-  const final = isFinal();
+  const g = S.game || {};
 
   return `
     <div class="sheet-group">
@@ -1336,10 +1326,12 @@ function sheetHtml() {
         <button data-action="set-mode" data-mode="PHOTO" class="${settings.capture_mode === 'PHOTO' ? 'on' : ''}">PHOTO</button>
         <button data-action="set-mode" data-mode="VIDEO" class="${settings.capture_mode === 'VIDEO' ? 'on' : ''}">VIDEO</button>
       </div>
-      <div class="seg">
-        ${settings.cameras.map((c) => `<button data-action="set-camera" data-camera="${esc(c)}" class="${settings.camera_name === c ? 'on' : ''}">${esc(c)}</button>`).join('')}
+      <div class="seg" style="grid-auto-flow:row;grid-template-columns:1fr 1fr">
+        ${cams
+          .map((c) => `<button data-action="set-camera" data-camera="${esc(c)}" class="${settings.camera_name === c ? 'on' : ''}">${esc(c)}</button>`)
+          .join('')}
       </div>
-      <button class="btn ghost block sm" data-action="nav" data-nav="cameras" style="margin-top:8px">Manage cameras…</button>
+      <button class="btn block" data-action="nav" data-nav="cameras" style="margin-top:8px">Manage cameras…</button>
     </div>
 
     <div class="sheet-group">
@@ -1357,7 +1349,9 @@ function sheetHtml() {
         <button data-action="nudge" data-ms="1000">+1s</button>
       </div>
       <div class="seg" style="grid-template-columns:repeat(4,1fr);margin-top:8px">
-        ${FPS_OPTIONS.map((f) => `<button data-action="set-fps" data-fps="${f}" class="${Math.abs(fps - f) < 0.01 ? 'on' : ''}">${f}</button>`).join('')}
+        ${FPS_OPTIONS.map(
+          (f) => `<button data-action="set-fps" data-fps="${f}" class="${Math.abs(fps - f) < 0.01 ? 'on' : ''}">${f}</button>`
+        ).join('')}
       </div>
       <div class="seg" style="margin-top:6px">
         <button data-action="set-df" data-df="1" class="${settings.drop_frame ? 'on' : ''}">DF</button>
@@ -1371,15 +1365,21 @@ function sheetHtml() {
         <button data-action="period-step" data-dir="-1">P −</button>
         <button data-action="period-step" data-dir="1">P +</button>
       </div>
+      ${isFootball(g.sport) ? `<div class="seg" style="margin-top:8px">
+        <button data-action="down-step" data-dir="-1">DOWN −</button>
+        <button data-action="down-step" data-dir="1">DOWN +</button>
+      </div>` : ''}
     </div>
 
     <div class="sheet-group">
       <h3>Exports &amp; integrations</h3>
       <div class="grid2">
-        <button data-action="export" data-kind="edl">RESOLVE EDL / CSV</button>
+        <button data-action="export" data-kind="edl">RESOLVE EDL</button>
+        <button data-action="export" data-kind="csv">RESOLVE CSV</button>
         <button data-action="export" data-kind="fcpxml">FCPXML</button>
         <button data-action="export" data-kind="tsv">PHOTO MECHANIC</button>
         <button data-action="export" data-kind="pdf">PDF SHOT SHEET</button>
+        <button data-action="export" data-kind="json">RAW JSON</button>
       </div>
     </div>
 
@@ -1391,14 +1391,14 @@ function sheetHtml() {
     <div class="sheet-group">
       <h3>Quick score</h3>
       <div class="seg">
-        <button data-action="quick-score" data-team="A">${esc(S.game.team_a_name)} +</button>
-        <button data-action="quick-score" data-team="B">${esc(S.game.team_b_name)} +</button>
+        <button data-action="quick-score" data-team="A">SCORE A +</button>
+        <button data-action="quick-score" data-team="B">SCORE B +</button>
       </div>
-      <button class="btn ghost block sm" data-action="open-keypad" style="margin-top:8px">Edit score…</button>
+      <button class="btn block" data-action="open-keypad" style="margin-top:8px">EDIT SCORE…</button>
     </div>
 
     <div class="sheet-group">
-      ${final
+      ${g.status === 'completed'
         ? `<button class="btn green block" data-action="reopen-game">REOPEN GAME</button>`
         : `<button class="btn red block" data-action="end-game">END GAME</button>`}
     </div>
@@ -1410,7 +1410,7 @@ function nudgeTimecode({ ms = 0, frames = 0 }) {
   const delta = Number(ms) + (Number(frames) * 1000) / fps;
   settings.camera_offset_ms = Math.round(Number(settings.camera_offset_ms || 0) + delta);
   saveSettings();
-  if (S.game) patchGame({ camera_offset_ms: settings.camera_offset_ms }, { silent: true, noRender: true });
+  if (S.game && !S.practice) patchGame({ camera_offset_ms: settings.camera_offset_ms }, { silent: true });
   refreshSheet();
   updateClocks();
 }
@@ -1426,22 +1426,18 @@ function applyManualTc(value) {
   if (offset < -12 * 3600 * 1000) offset += 24 * 3600 * 1000;
   settings.camera_offset_ms = Math.round(offset);
   saveSettings();
-  if (S.game) patchGame({ camera_offset_ms: settings.camera_offset_ms }, { silent: true, noRender: true });
+  if (S.game && !S.practice) patchGame({ camera_offset_ms: settings.camera_offset_ms }, { silent: true });
   refreshSheet();
   updateClocks();
   toast('Timecode synced');
 }
 
-function refreshSheet() {
-  if ($('#sheet').classList.contains('open')) $('#sheet-body').innerHTML = sheetHtml();
-}
-
 /* ---------------------------------------------------------
-   20. Live Receiver
+   Live Receiver
    --------------------------------------------------------- */
 
 function receiverView() {
-  if (!S.game || isPractice()) {
+  if (!S.game) {
     return `
       <div class="empty">
         No game selected for the receiver board.<br /><br />
@@ -1450,8 +1446,7 @@ function receiverView() {
   }
 
   const g = S.game;
-  const final = isFinal();
-  const teams = orderedTeams();
+  const frozen = g.status === 'completed';
 
   return `
     <div class="receiver">
@@ -1459,11 +1454,9 @@ function receiverView() {
         <div class="rc-match">${esc(g.team_a_name)} vs ${esc(g.team_b_name)}</div>
 
         <div class="rc-scoreline">
-          <span class="team-name ${S.team === teams[0].key ? 'active' : ''}">${esc(teams[0].name)}</span>
-          <span class="score">${teams[0].score}</span>
-          <span class="vs">vs.</span>
-          <span class="score">${teams[1].score}</span>
-          <span class="team-name ${S.team === teams[1].key ? 'active' : ''}">${esc(teams[1].name)}</span>
+          <span class="score">${Number(g.score_a) || 0}</span>
+          <span class="vs">–</span>
+          <span class="score">${Number(g.score_b) || 0}</span>
         </div>
 
         <span class="rc-chip">${esc(g.period || '')}</span>
@@ -1471,17 +1464,15 @@ function receiverView() {
         <span class="rc-chip">${esc(settings.capture_mode)} · ${esc(shortCam(settings.camera_name))}</span>
 
         <span class="rc-spacer"></span>
-        <span class="rc-tc js-tc ${final ? 'frozen' : ''}">${currentTc()}</span>
-        ${final
-          ? `<span class="rc-chip">FINAL</span>`
-          : `<span class="live-dot ${S.live ? '' : 'reconnecting'}" id="live-dot"><i></i>${S.live ? 'LIVE' : 'RECONNECTING'}</span>`}
+        <span class="rc-tc js-tc ${frozen ? 'frozen' : ''}">${currentTc()}</span>
+        <span class="live-dot ${S.live ? '' : 'reconnecting'}" id="live-dot"><i></i>${S.live ? 'LIVE' : 'RECONNECTING'}</span>
       </div>
 
       <div class="rc-layout">
         <div class="rc-panel">
           <div class="rc-panel-head">
             <span class="rc-panel-title">Live feed</span>
-            <span class="rc-panel-sub" id="rc-updated">Last updated: just now</span>
+            <span class="rc-panel-sub" id="rc-updated">—</span>
           </div>
           <div class="rc-feed" id="rc-feed"></div>
         </div>
@@ -1510,7 +1501,7 @@ function receiverView() {
             <div class="rc-divider"></div>
             <div class="rc-side-label">Exports</div>
             <div class="export-stack">
-              <button data-action="export" data-kind="edl">RESOLVE EDL / CSV</button>
+              <button data-action="export" data-kind="edl">RESOLVE EDL</button>
               <button data-action="export" data-kind="fcpxml">FCPXML</button>
               <button data-action="export" data-kind="tsv">PHOTO MECHANIC</button>
               <button data-action="export" data-kind="pdf">PDF SHOT SHEET</button>
@@ -1518,14 +1509,21 @@ function receiverView() {
           </div>
         </div>
       </div>
-    </div>`;
+    </div>
+  `;
+}
+
+function shortCam(name) {
+  const s = String(name || '');
+  if (/nikon z6/i.test(s)) return 'Z6 II';
+  return s.length > 12 ? s.slice(0, 12) : s;
 }
 
 function actionClass(ev) {
   const a = String(ev.action_type || '').toUpperCase();
-  if (a.includes('HERO') || a.includes('BIG PLAY') || a.includes('HOME RUN') || a.includes('TOUCHDOWN')) return 'a-hero';
+  if (a.includes('HERO') || a.includes('BIG PLAY') || a.includes('TOUCHDOWN') || a.includes('HOME RUN')) return 'a-hero';
   if (a.includes('REEL') || a.includes('GOOD TAKE')) return 'a-reel';
-  if (a.includes('SCORE') || a.includes('GOAL') || a.includes('ACE') || a.includes('PT') || a.includes('FIELD GOAL') || a.includes('TAKEDOWN') || a.includes('ESCAPE')) return 'a-score';
+  if (a.includes('SCORE') || a.includes('GOAL') || a.includes('RUN') || a.includes('PT') || a.includes('ACE') || a.includes('FREE THROW') || a.includes('FIELD GOAL') || a.includes('TAKEDOWN') || a.includes('ESCAPE')) return 'a-score';
   if (a.includes('INT') || a.includes('PICK') || a.includes('STRIKE') || a.includes('FOUL') || a.includes('TURNOVER') || a.includes('CHECK') || a.includes('BLUR')) return 'a-int';
   if (ev.subject_tag && ev.subject_tag !== 'PLAYER') return 'a-subject';
   return 'a-neutral';
@@ -1572,7 +1570,7 @@ function renderReceiverFeed() {
 
   const updated = $('#rc-updated');
   if (updated) {
-    updated.textContent = `Last updated: ${new Date().toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`;
+    updated.textContent = new Date().toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
   }
 
   const counters = $('#rc-counters');
@@ -1596,7 +1594,7 @@ function setLive(isLive) {
 
 function startPolling() {
   stopPolling();
-  if (!S.game || isPractice()) return;
+  if (!S.game || S.practice) return;
   S.pollTimer = setInterval(pollOnce, document.hidden ? POLL_MS_HIDDEN : POLL_MS);
   pollOnce();
 }
@@ -1607,24 +1605,30 @@ function stopPolling() {
 }
 
 async function pollOnce() {
-  if (!S.game || S.view !== 'receiver' || isPractice()) return;
+  if (!S.game || S.view !== 'receiver' || S.practice) return;
   try {
     const data = await api(`/games/${encodeURIComponent(S.game.id)}/events?after=${S.lastEpoch}`);
     setLive(true);
 
-    if (data.game) S.game = { ...S.game, ...data.game };
+    if (data.game) {
+      S.game = { ...S.game, ...data.game };
+      const bar = $('.rc-scoreline');
+      if (bar) {
+        bar.innerHTML = `<span class="score">${Number(S.game.score_a) || 0}</span><span class="vs">–</span><span class="score">${Number(S.game.score_b) || 0}</span>`;
+      }
+    }
 
     const incoming = data.events || [];
     if (incoming.length) {
-      let alert = false;
       for (const ev of incoming) {
         if (!S.events.some((e) => e.id === ev.id)) S.events.push(ev);
         S.newRowIds.add(ev.id);
         S.lastEpoch = Math.max(S.lastEpoch, Number(ev.epoch_ms) || 0);
-        if (String(ev.action_type).includes('HERO') || Number(ev.rating) >= 5) alert = true;
+        if (settings.flash && (String(ev.action_type).includes('HERO') || Number(ev.rating) >= 5)) {
+          flashScreen('rgba(217, 155, 38, 0.9)');
+        }
       }
       renderReceiverFeed();
-      if (alert && settings.flash) flashScreen('#d99b26');
       setTimeout(() => {
         S.newRowIds.clear();
         $$('.feed-row.new').forEach((el) => el.classList.remove('new'));
@@ -1635,11 +1639,22 @@ async function pollOnce() {
   }
 }
 
+let flashTimer = null;
+function flashScreen(color) {
+  const el = $('#flash');
+  if (!el) return;
+  el.style.background = color;
+  el.classList.add('on');
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => el.classList.remove('on'), 420);
+}
+
 /* ---------------------------------------------------------
-   21. View — Global report
+   View — Global report
    --------------------------------------------------------- */
 
 function reportView() {
+  const mode = settings.capture_mode;
   return `
     <div class="field-row">
       <div class="field">
@@ -1651,9 +1666,13 @@ function reportView() {
       </div>
       <div class="field">
         <label>Action</label>
-        <select id="rf-action"><option value="">All actions</option></select>
+        <select id="rf-action">
+          <option value="">All actions</option>
+          ${allActionOptions().map((a) => `<option value="${esc(a)}">${esc(a)}</option>`).join('')}
+        </select>
       </div>
     </div>
+
     <div class="field-row">
       <div class="field">
         <label>Subject</label>
@@ -1670,6 +1689,7 @@ function reportView() {
         </select>
       </div>
     </div>
+
     <div class="field-row">
       <div class="field">
         <label>Camera</label>
@@ -1679,8 +1699,8 @@ function reportView() {
         <label>Mode</label>
         <select id="rf-mode">
           <option value="">Any</option>
-          <option value="PHOTO">PHOTO</option>
-          <option value="VIDEO">VIDEO</option>
+          <option value="PHOTO" ${mode === 'PHOTO' ? 'selected' : ''}>PHOTO</option>
+          <option value="VIDEO" ${mode === 'VIDEO' ? 'selected' : ''}>VIDEO</option>
         </select>
       </div>
     </div>
@@ -1695,17 +1715,6 @@ function reportView() {
     <div class="section-label">Danger zone</div>
     <button class="btn red block" data-action="reset-all">WIPE ALL GAMES &amp; EVENTS</button>
   `;
-}
-
-function fillReportActions() {
-  const sel = $('#rf-action');
-  if (!sel) return;
-  const sport = $('#rf-sport')?.value;
-  const options = sport ? actionOptionsFor(sport) : allActionOptions();
-  const current = sel.value;
-  sel.innerHTML = `<option value="">All actions</option>` +
-    options.map((a) => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
-  if (options.includes(current)) sel.value = current;
 }
 
 async function refreshReport() {
@@ -1741,24 +1750,25 @@ async function refreshReport() {
       <div class="counters" style="margin-bottom:10px">
         <div class="counter"><b>${stats.total || 0}</b><span>Total</span></div>
         <div class="counter"><b>${stats.hero_shots || 0}</b><span>Hero</span></div>
-        <div class="counter"><b>${stats.reel_clips || 0}</b><span>Reel</span></div>
+        <div class="counter"><b>${stats.five_star || 0}</b><span>5★</span></div>
       </div>
       <div class="table-wrap">
         <table class="data">
-          <thead>
-            <tr><th>TC</th><th>Wall</th><th>Game</th><th>Action</th><th>#</th><th>Player</th><th>★</th><th>Cam</th></tr>
-          </thead>
+          <thead><tr><th>TC</th><th>Game</th><th>Action</th><th>#</th><th>★</th><th>Mode</th></tr></thead>
           <tbody>
-            ${S.reportEvents.slice(0, 300).map((e) => `<tr>
-              <td class="num">${esc(e.timecode_hmsf || '')}</td>
-              <td class="num">${esc(e.wall_time_display || '')}</td>
-              <td>${esc(e.game_title || '')}</td>
-              <td>${esc(e.action_type || '')}</td>
-              <td class="num">${esc(e.jersey_number || '')}</td>
-              <td>${esc(e.player_name || '')}</td>
-              <td class="num">${Number(e.rating) || 0}</td>
-              <td>${esc(e.camera_name || '')}</td>
-            </tr>`).join('')}
+            ${S.reportEvents
+              .slice(0, 300)
+              .map(
+                (e) => `<tr>
+                  <td class="num">${esc(e.timecode_hmsf || '')}</td>
+                  <td>${esc(e.game_title || '')}</td>
+                  <td>${esc(e.action_type || '')}</td>
+                  <td class="num">${esc(e.jersey_number || '')}</td>
+                  <td class="num">${Number(e.rating) || 0}</td>
+                  <td>${esc(e.capture_mode || '')}</td>
+                </tr>`
+              )
+              .join('')}
           </tbody>
         </table>
       </div>
@@ -1770,28 +1780,32 @@ async function refreshReport() {
 }
 
 /* ---------------------------------------------------------
-   22. View — Rosters
+   View — Rosters
    --------------------------------------------------------- */
 
 function rostersView() {
   return `
     <div id="roster-list">
-      ${S.rosters.length
-        ? S.rosters.map((r) => `
+      ${
+        S.rosters.length
+          ? S.rosters
+              .map(
+                (r) => `
         <div class="game-card">
           <div class="gc-top">
             <div class="gc-title">${esc(r.team_name)}</div>
-            <div class="gc-badge">${(r.players || []).length} players</div>
+            <div class="gc-badge">${(r.players || []).length}</div>
           </div>
           <div class="gc-mid">${esc(r.sport)}</div>
-          <div class="gc-bot">
-            <span>${esc((r.players || []).slice(0, 3).map((p) => `#${p.jersey} ${p.name}`).join(' · ') || 'Empty roster')}</span>
-          </div>
+          <div class="gc-bot"><span>${esc((r.players || []).slice(0, 4).map((p) => `#${p.jersey} ${p.name}`).join(' · ') || 'Empty roster')}</span></div>
           <button class="gc-del" data-action="delete-roster" data-id="${esc(r.id)}" aria-label="Delete roster">
-            <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>
+            <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>
           </button>
-        </div>`).join('')
-        : `<div class="empty">No rosters saved yet.</div>`}
+        </div>`
+              )
+              .join('')
+          : `<div class="empty">No rosters saved yet.</div>`
+      }
     </div>
 
     <div class="section-label">New roster</div>
@@ -1804,7 +1818,7 @@ function rostersView() {
       <select id="rs-sport">${SPORTS.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select>
     </div>
     <div class="field">
-      <label>Players — one per line: jersey, name, position</label>
+      <label>Players — jersey, name, position</label>
       <textarea id="rs-players" placeholder="15, Max Duggan, QB&#10;22, Kendre Miller, RB&#10;4, Quentin Johnston, WR"></textarea>
     </div>
     <button class="btn amber block" data-action="save-roster">Save roster</button>
@@ -1846,90 +1860,102 @@ async function saveRosterFromForm() {
 }
 
 /* ---------------------------------------------------------
-   23. View — Cameras & Settings
+   View — Cameras & Settings
    --------------------------------------------------------- */
 
 function camerasView() {
+  const cams = settings.cameras.length ? settings.cameras : DEFAULT_CAMERAS;
   return `
-    <div class="card" style="margin-bottom:12px">
-      <div class="section-label" style="margin-top:0">Cameras</div>
-      ${settings.cameras.map((c, i) => `
-        <div class="cam-row ${settings.camera_name === c ? 'on' : ''}">
-          <button class="cam-name" data-action="set-camera" data-camera="${esc(c)}" style="text-align:left">
-            ${esc(c)}
-            <small>${settings.camera_name === c ? 'Active' : 'Tap to activate'}</small>
-          </button>
-          <button class="cam-btn" data-action="rename-camera" data-index="${i}" aria-label="Rename">
-            <svg viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16v4Z"/><path d="M14 6l4 4"/></svg>
-          </button>
-          <button class="cam-btn" data-action="delete-camera" data-index="${i}" aria-label="Delete">
-            <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>
-          </button>
-        </div>`).join('')}
-      <div style="display:flex;gap:6px;margin-top:10px">
-        <input id="new-cam" placeholder="Add a camera" style="flex:1;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--surface);padding:0 10px;font-size:14px;outline:none" />
-        <button class="btn sm" data-action="add-camera">Add</button>
-      </div>
+    <div class="section-label">Cameras</div>
+    ${cams
+      .map(
+        (c, i) => `
+      <div class="cam-row ${settings.camera_name === c ? 'on' : ''}">
+        <button class="cam-name" data-action="set-camera" data-camera="${esc(c)}">
+          ${esc(c)}
+          ${settings.camera_name === c ? '<small>Active</small>' : '<small>Tap to activate</small>'}
+        </button>
+        <button class="cam-btn" data-action="rename-camera" data-index="${i}" aria-label="Rename">
+          <svg viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16v4Z"/><path d="M14 6l4 4"/></svg>
+        </button>
+        <button class="cam-btn" data-action="delete-camera" data-index="${i}" aria-label="Delete">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>
+        </button>
+      </div>`
+      )
+      .join('')}
+
+    <div style="display:flex;gap:8px;margin:10px 0 4px">
+      <input id="custom-cam" placeholder="Add a camera" style="flex:1;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--surface);padding:0 12px;font-size:14px;outline:none" />
+      <button class="btn sm" data-action="add-camera">Add</button>
     </div>
 
-    <div class="card" style="margin-bottom:12px">
-      <div class="section-label" style="margin-top:0">Capture mode</div>
-      <div class="seg">
-        <button data-action="set-mode" data-mode="PHOTO" class="${settings.capture_mode === 'PHOTO' ? 'on' : ''}">PHOTO</button>
-        <button data-action="set-mode" data-mode="VIDEO" class="${settings.capture_mode === 'VIDEO' ? 'on' : ''}">VIDEO</button>
-      </div>
+    <div class="section-label">Capture mode</div>
+    <div class="seg">
+      <button data-action="set-mode" data-mode="PHOTO" class="${settings.capture_mode === 'PHOTO' ? 'on' : ''}">PHOTO</button>
+      <button data-action="set-mode" data-mode="VIDEO" class="${settings.capture_mode === 'VIDEO' ? 'on' : ''}">VIDEO</button>
     </div>
 
-    <div class="card" style="margin-bottom:12px">
-      <div class="section-label" style="margin-top:0">Timecode</div>
-      <div class="tc-line" style="margin-bottom:10px">
-        <span class="tc js-tc">${currentTc()}</span>
-        <span class="badge">${settings.timecode_fps}${settings.drop_frame ? ' DF' : ' NDF'}</span>
-      </div>
-      <button class="btn block" data-action="auto-sync">AUTO SYNC TO DEVICE DATE/TIME</button>
-      <div class="nudge-row">
-        <button data-action="nudge" data-ms="-1000">-1s</button>
-        <button data-action="nudge" data-frames="-1">-1f</button>
-        <button data-action="nudge" data-frames="1">+1f</button>
-        <button data-action="nudge" data-ms="1000">+1s</button>
-      </div>
-      <div class="status-line" style="margin-top:8px">Offset ${Number(settings.camera_offset_ms) || 0} ms</div>
-      <div class="seg" style="grid-template-columns:repeat(4,1fr);margin-top:8px">
-        ${FPS_OPTIONS.map((f) => `<button data-action="set-fps" data-fps="${f}" class="${Math.abs(Number(settings.timecode_fps) - f) < 0.01 ? 'on' : ''}">${f}</button>`).join('')}
-      </div>
-      <div class="seg" style="margin-top:6px">
-        <button data-action="set-df" data-df="1" class="${settings.drop_frame ? 'on' : ''}">DROP FRAME</button>
-        <button data-action="set-df" data-df="0" class="${!settings.drop_frame ? 'on' : ''}">NON-DROP</button>
-      </div>
+    <div class="section-label">Timecode</div>
+    <div class="tc-line" style="margin-bottom:10px">
+      <span class="tc js-tc">${currentTc()}</span>
+      <span class="rc-chip">${settings.timecode_fps}${settings.drop_frame ? ' DF' : ' NDF'}</span>
+    </div>
+    <button class="btn block" data-action="auto-sync">AUTO SYNC TO DEVICE DATE/TIME</button>
+    <div class="nudge-row">
+      <button data-action="nudge" data-ms="-1000">-1s</button>
+      <button data-action="nudge" data-frames="-1">-1f</button>
+      <button data-action="nudge" data-frames="1">+1f</button>
+      <button data-action="nudge" data-ms="1000">+1s</button>
+    </div>
+    <div class="status-line" style="margin-top:8px">Offset ${Number(settings.camera_offset_ms) || 0} ms</div>
+    <div class="seg" style="grid-template-columns:repeat(4,1fr);margin-top:8px">
+      ${FPS_OPTIONS.map(
+        (f) => `<button data-action="set-fps" data-fps="${f}" class="${Math.abs(Number(settings.timecode_fps) - f) < 0.01 ? 'on' : ''}">${f}</button>`
+      ).join('')}
+    </div>
+    <div class="seg" style="margin-top:6px">
+      <button data-action="set-df" data-df="1" class="${settings.drop_frame ? 'on' : ''}">DROP FRAME</button>
+      <button data-action="set-df" data-df="0" class="${!settings.drop_frame ? 'on' : ''}">NON-DROP</button>
     </div>
 
+    <div class="section-label">Device</div>
     <div class="card">
-      <div class="section-label" style="margin-top:0">Device</div>
-      <div class="audio-row" style="margin-bottom:12px">
-        <span>Keep screen awake</span>
+      <div class="audio-row" style="margin-bottom:14px">
+        <span>Screen wake lock</span>
         <button class="switch ${settings.wake_lock ? 'on' : ''}" data-action="toggle-wake" aria-label="Wake lock"><i></i></button>
       </div>
       <div class="audio-row">
         <span>Flash on hero / 5★</span>
-        <button class="switch ${settings.flash ? 'on' : ''}" data-action="toggle-flash" aria-label="Flash alerts"><i></i></button>
+        <button class="switch ${settings.flash ? 'on' : ''}" data-action="toggle-flash" aria-label="Flash"><i></i></button>
       </div>
-      <div class="status-line" style="margin-top:12px">${navigator.onLine ? 'Online' : 'Offline — events queue locally'}</div>
+      <div class="status-line" style="margin-top:14px">${navigator.onLine ? 'Online' : 'Offline — events queue locally'}</div>
     </div>
   `;
 }
 
 /* ---------------------------------------------------------
-   24. View — Exports
+   View — Exports
    --------------------------------------------------------- */
 
 function exportsView() {
   const g = S.game;
+  const mode = S.exportMode || settings.capture_mode;
+  const count = exportEvents().length;
+
   return `
     <div class="card" style="margin-bottom:12px">
       <div class="gc-title">${g ? esc(g.team_a_name) + ' vs ' + esc(g.team_b_name) : 'No game selected'}</div>
       <div class="gc-mid" style="margin-top:4px">
-        ${g ? `${esc(g.sport)} · ${esc(formatDate(g.start_datetime))} · ${S.events.length} events${isFinal() ? ' · FINAL' : ''}` : 'Open a game to export its markers.'}
+        ${g ? `${esc(g.sport)} · ${esc(formatDate(g.start_datetime))} · ${count} events in this export` : 'Open a game to export its markers.'}
       </div>
+    </div>
+
+    <div class="section-label">Include</div>
+    <div class="seg">
+      <button data-action="export-mode" data-mode="PHOTO" class="${mode === 'PHOTO' ? 'on' : ''}">PHOTO</button>
+      <button data-action="export-mode" data-mode="VIDEO" class="${mode === 'VIDEO' ? 'on' : ''}">VIDEO</button>
+      <button data-action="export-mode" data-mode="ALL" class="${mode === 'ALL' ? 'on' : ''}">ALL</button>
     </div>
 
     <div class="section-label">This game</div>
@@ -1952,9 +1978,9 @@ function exportsView() {
     <div class="card">
       <div class="gc-mid" style="line-height:1.9">
         <span style="color:#a9e7bb">● Green</span> — REEL CLIP / GOOD TAKE<br />
-        <span style="color:#f0c778">● Yellow</span> — HERO SHOT / BIG PLAY / TOUCHDOWN<br />
-        <span style="color:#9dc0ff">● Blue</span> — SCORE / GOAL / 2PT / 3PT<br />
-        <span style="color:#ffb3b3">● Red</span> — INT / STRIKE / FOUL<br />
+        <span style="color:#f0c778">● Yellow</span> — HERO SHOT / BIG PLAY<br />
+        <span style="color:#9dc0ff">● Blue</span> — SCORE / GOAL / RUN<br />
+        <span style="color:#ffb3b3">● Red</span> — STRIKE / INT / FOUL<br />
         <span style="color:#e0c1ff">● Purple</span> — COACH / CROWD / SPIRIT
       </div>
     </div>
@@ -1962,24 +1988,35 @@ function exportsView() {
 }
 
 /* ---------------------------------------------------------
-   25. Export builders
+   Export builders — filtered by capture mode
    --------------------------------------------------------- */
+
+function sortedEvents() {
+  return [...S.events].sort((a, b) => Number(a.epoch_ms) - Number(b.epoch_ms));
+}
+
+function exportEvents() {
+  const mode = S.exportMode || settings.capture_mode;
+  const list = sortedEvents();
+  if (mode === 'ALL') return list;
+  return list.filter((e) => String(e.capture_mode || 'PHOTO').toUpperCase() === mode);
+}
 
 function resolveColor(ev) {
   const a = String(ev.action_type || '').toUpperCase();
   if (a.includes('REEL') || a.includes('GOOD TAKE')) return 'ResolveColorGreen';
-  if (a.includes('HERO') || a.includes('BIG PLAY') || a.includes('HOME RUN') || a.includes('TOUCHDOWN')) return 'ResolveColorYellow';
-  if (a.includes('SCORE') || a.includes('GOAL') || a.includes('ACE') || a.includes('PT') || a.includes('FIELD GOAL')) return 'ResolveColorBlue';
+  if (a.includes('HERO') || a.includes('BIG PLAY') || a.includes('TOUCHDOWN') || a.includes('HOME RUN')) return 'ResolveColorYellow';
+  if (a.includes('SCORE') || a.includes('GOAL') || a.includes('RUN') || a.includes('PT') || a.includes('ACE') || a.includes('FIELD GOAL')) return 'ResolveColorBlue';
   if (a.includes('INT') || a.includes('PICK') || a.includes('STRIKE') || a.includes('FOUL') || a.includes('CHECK') || a.includes('BLUR')) return 'ResolveColorRed';
   if (ev.subject_tag && ev.subject_tag !== 'PLAYER') return 'ResolveColorPurple';
   return 'ResolveColorCyan';
 }
 
-function gameFps() { return Number(S.game?.timecode_fps) || Number(settings.timecode_fps) || 59.94; }
-function gameDf() { return S.game ? !!Number(S.game.drop_frame) : !!settings.drop_frame; }
-
-function sortedEvents() {
-  return [...S.events].sort((a, b) => Number(a.epoch_ms) - Number(b.epoch_ms));
+function gameFps() {
+  return Number(S.game?.timecode_fps) || Number(settings.timecode_fps) || 59.94;
+}
+function gameDf() {
+  return S.game ? !!Number(S.game.drop_frame) : !!settings.drop_frame;
 }
 
 function buildEdl() {
@@ -1988,7 +2025,7 @@ function buildEdl() {
   const g = S.game || {};
   const lines = [`TITLE: ${g.title || 'MST Live'}`, `FCM: ${df ? 'DROP FRAME' : 'NON-DROP FRAME'}`, ''];
 
-  sortedEvents().forEach((ev, i) => {
+  exportEvents().forEach((ev, i) => {
     const durFrames = Number(ev.duration_frames) || Math.round(fps);
     const srcIn = String(ev.timecode_hmsf || '00:00:00:00').replace(';', ':');
     const srcOut = addFramesToTc(srcIn, durFrames, fps, df).replace(';', ':');
@@ -2015,13 +2052,15 @@ function buildResolveCsv() {
   const fps = gameFps();
   const df = gameDf();
 
-  sortedEvents().forEach((ev) => {
+  exportEvents().forEach((ev) => {
     const durFrames = Number(ev.duration_frames) || Math.round(fps);
     const inTc = String(ev.timecode_hmsf || '00:00:00:00');
     const outTc = addFramesToTc(inTc, durFrames, fps, df);
     rows.push([
       `${ev.action_type}${ev.jersey_number ? ' #' + ev.jersey_number : ''}`,
-      inTc, outTc, String(durFrames),
+      inTc,
+      outTc,
+      String(durFrames),
       resolveColor(ev).replace('ResolveColor', ''),
       [ev.player_name, ev.subject_tag, `${ev.rating}★`, ev.camera_name, ev.wall_time_display].filter(Boolean).join(' | '),
     ]);
@@ -2046,8 +2085,11 @@ function fpsNumDen(fps) {
 
 function xmlEsc(s) {
   return String(s ?? '')
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
 }
 
 function buildFcpxml() {
@@ -2056,18 +2098,20 @@ function buildFcpxml() {
   const g = S.game || {};
   const [num, den] = fpsNumDen(fps);
   const frameDur = frameDurationRational(fps);
-  const events = sortedEvents();
+  const events = exportEvents();
 
   const totalFrames = events.length
     ? tcToFrames(events[events.length - 1].timecode_hmsf || '00:00:00:00', fps, df) + Math.round(fps * 10)
     : Math.round(fps * 60);
 
-  const markers = events.map((ev) => {
-    const f = tcToFrames(ev.timecode_hmsf || '00:00:00:00', fps, df);
-    const dur = Number(ev.duration_frames) || 1;
-    const label = xmlEsc(`${ev.action_type}${ev.jersey_number ? ' #' + ev.jersey_number : ''}${ev.player_name ? ' — ' + ev.player_name : ''}`);
-    return `            <marker start="${f * num}/${den}s" duration="${dur * num}/${den}s" value="${label}"/>`;
-  }).join('\n');
+  const markers = events
+    .map((ev) => {
+      const f = tcToFrames(ev.timecode_hmsf || '00:00:00:00', fps, df);
+      const dur = Number(ev.duration_frames) || 1;
+      const label = xmlEsc(`${ev.action_type}${ev.jersey_number ? ' #' + ev.jersey_number : ''}${ev.player_name ? ' — ' + ev.player_name : ''}`);
+      return `            <marker start="${f * num}/${den}s" duration="${dur * num}/${den}s" value="${label}"/>`;
+    })
+    .join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE fcpxml>
@@ -2096,11 +2140,17 @@ ${markers}
 function buildTsv() {
   const head = ['Date', 'Wall Time', 'Jersey #', 'Player Name', 'Subject Tag', 'Action', 'Rating', 'Camera', 'Mode'];
   const rows = [head];
-  sortedEvents().forEach((ev) => {
+  exportEvents().forEach((ev) => {
     rows.push([
-      (ev.event_iso || '').slice(0, 10), ev.wall_time_display || '', ev.jersey_number || '',
-      ev.player_name || '', ev.subject_tag || '', ev.action_type || '',
-      String(ev.rating ?? ''), ev.camera_name || '', ev.capture_mode || '',
+      (ev.event_iso || '').slice(0, 10),
+      ev.wall_time_display || '',
+      ev.jersey_number || '',
+      ev.player_name || '',
+      ev.subject_tag || '',
+      ev.action_type || '',
+      String(ev.rating ?? ''),
+      ev.camera_name || '',
+      ev.capture_mode || '',
     ]);
   });
   return rows.map((r) => r.map((c) => String(c ?? '').replace(/\t/g, ' ')).join('\t')).join('\r\n');
@@ -2108,10 +2158,7 @@ function buildTsv() {
 
 async function buildMasterCsv() {
   const data = await api('/global-report');
-  const head = [
-    'Game ID', 'Game', 'Sport', 'Date', 'Wall Time', 'Timecode', 'Team', 'Jersey #',
-    'Player Name', 'Subject Tag', 'Action', 'Rating', 'Camera', 'Mode', 'Points', 'Period', 'Down', 'Note',
-  ];
+  const head = ['Game ID', 'Game', 'Sport', 'Date', 'Wall Time', 'Timecode', 'Team', 'Jersey #', 'Player Name', 'Subject Tag', 'Action', 'Rating', 'Camera', 'Mode', 'Points', 'Period', 'Down', 'Note'];
   const rows = [head];
   (data.events || []).forEach((e) => {
     rows.push([
@@ -2126,24 +2173,27 @@ async function buildMasterCsv() {
 
 function buildPrintSheet() {
   const g = S.game || {};
-  const events = sortedEvents();
-  const rows = events.map((e) => `<tr>
-    <td>${esc(e.timecode_hmsf || '')}</td>
-    <td>${esc(e.wall_time_display || '')}</td>
-    <td>${esc(e.action_type || '')}</td>
-    <td>${esc(e.jersey_number || '')}</td>
-    <td>${esc(e.player_name || '')}</td>
-    <td>${esc(e.subject_tag || '')}</td>
-    <td>${Number(e.rating) || 0}</td>
-    <td>${esc(e.camera_name || '')}</td>
-    <td>${esc(e.capture_mode || '')}</td>
-  </tr>`).join('');
+  const events = exportEvents();
+  const rows = events
+    .map(
+      (e) => `<tr>
+        <td>${esc(e.timecode_hmsf || '')}</td>
+        <td>${esc(e.wall_time_display || '')}</td>
+        <td>${esc(e.action_type || '')}</td>
+        <td>${esc(e.jersey_number || '')}</td>
+        <td>${esc(e.player_name || '')}</td>
+        <td>${esc(e.subject_tag || '')}</td>
+        <td>${Number(e.rating) || 0}</td>
+        <td>${esc(e.camera_name || '')}</td>
+        <td>${esc(e.capture_mode || '')}</td>
+      </tr>`
+    )
+    .join('');
 
   return `
     <h1>${esc(g.title || 'MST Live')}</h1>
     <div class="pmeta">
-      ${esc(g.sport || '')} · ${esc(formatDate(g.start_datetime))} ${esc(formatTime(g.start_datetime))}
-      · ${esc(g.location || '')}<br />
+      ${esc(g.sport || '')} · ${esc(formatDate(g.start_datetime))} ${esc(formatTime(g.start_datetime))} · ${esc(g.location || '')}<br />
       ${esc(g.team_a_name || '')} ${Number(g.score_a) || 0} — ${Number(g.score_b) || 0} ${esc(g.team_b_name || '')}
       · ${events.length} events · ${esc(String(gameFps()))} fps ${gameDf() ? 'DF' : 'NDF'}
     </div>
@@ -2157,14 +2207,15 @@ function buildPrintSheet() {
 async function runExport(kind) {
   if (!S.game && kind !== 'master') { toast('Open a game first'); return; }
   const base = slug(S.game?.title || 'mst-live');
+  const mode = S.exportMode || settings.capture_mode;
 
   try {
     switch (kind) {
-      case 'edl': download(`${base}.edl`, buildEdl(), 'text/plain;charset=utf-8'); break;
-      case 'csv': download(`${base}-markers.csv`, buildResolveCsv(), 'text/csv;charset=utf-8'); break;
-      case 'fcpxml': download(`${base}.fcpxml`, buildFcpxml(), 'application/xml;charset=utf-8'); break;
-      case 'tsv': download(`${base}-photomechanic.tsv`, buildTsv(), 'text/tab-separated-values;charset=utf-8'); break;
-      case 'json': download(`${base}.json`, JSON.stringify({ game: S.game, events: sortedEvents() }, null, 2), 'application/json'); break;
+      case 'edl': download(`${base}-${mode}.edl`, buildEdl(), 'text/plain;charset=utf-8'); break;
+      case 'csv': download(`${base}-${mode}-markers.csv`, buildResolveCsv(), 'text/csv;charset=utf-8'); break;
+      case 'fcpxml': download(`${base}-${mode}.fcpxml`, buildFcpxml(), 'application/xml;charset=utf-8'); break;
+      case 'tsv': download(`${base}-${mode}-photomechanic.tsv`, buildTsv(), 'text/tab-separated-values;charset=utf-8'); break;
+      case 'json': download(`${base}-${mode}.json`, JSON.stringify({ game: S.game, events: exportEvents() }, null, 2), 'application/json'); break;
       case 'master': {
         const csv = await buildMasterCsv();
         download(`mst-master-${new Date().toISOString().slice(0, 10)}.csv`, csv, 'text/csv;charset=utf-8');
@@ -2183,48 +2234,39 @@ async function runExport(kind) {
 }
 
 /* ---------------------------------------------------------
-   26. Wake lock
+   Wake lock
    --------------------------------------------------------- */
 
-async function requestWakeLock() {
-  if (!('wakeLock' in navigator)) return;
-  try {
-    if (S.wakeLockSentinel) return;
-    S.wakeLockSentinel = await navigator.wakeLock.request('screen');
-    S.wakeLockSentinel.addEventListener('release', () => { S.wakeLockSentinel = null; });
-  } catch { /* denied */ }
-}
-
-async function releaseWakeLock() {
-  try {
-    if (S.wakeLockSentinel) await S.wakeLockSentinel.release();
-  } catch { /* ignore */ }
-  S.wakeLockSentinel = null;
-}
-
-async function toggleWakeLock() {
-  settings.wake_lock = !settings.wake_lock;
+async function toggleWakeLock(force) {
+  const want = force !== undefined ? force : !settings.wake_lock;
+  settings.wake_lock = want;
   saveSettings();
-  if (settings.wake_lock) { await requestWakeLock(); toast('Screen stays awake'); }
-  else { await releaseWakeLock(); toast('Screen may sleep'); }
+
+  try {
+    if (want && 'wakeLock' in navigator) {
+      S.wakeLockSentinel = await navigator.wakeLock.request('screen');
+      S.wakeLockSentinel.addEventListener('release', () => { S.wakeLockSentinel = null; });
+    } else if (S.wakeLockSentinel) {
+      await S.wakeLockSentinel.release();
+      S.wakeLockSentinel = null;
+    }
+  } catch {
+    if (want) toast('Wake lock unavailable');
+  }
   if (S.view === 'cameras') render();
 }
 
 /* ---------------------------------------------------------
-   27. Clock ticker
+   Clock
    --------------------------------------------------------- */
 
 function updateClocks() {
   const tc = currentTc();
-  const frozen = tcAnchorMs() !== null;
-  $$('.js-tc').forEach((el) => {
-    el.textContent = tc;
-    el.classList.toggle('frozen', frozen);
-  });
+  $$('.js-tc').forEach((el) => { el.textContent = tc; });
 }
 
 /* ---------------------------------------------------------
-   28. Global wiring
+   Drawer
    --------------------------------------------------------- */
 
 function openDrawer() {
@@ -2249,26 +2291,57 @@ function renderQueueState() {
   }
 }
 
+/* ---------------------------------------------------------
+   Wiring
+   --------------------------------------------------------- */
+
 let pressTimer = null;
 let longPressed = false;
+let menuTimer = null;
+let menuLongPressed = false;
+
+function longPressMenu() {
+  vibrate(30);
+  if (S.practice) { exitPractice(); return; }
+  if (!S.game) { openDrawer(); return; }
+  confirmModal({
+    title: 'End game?',
+    body: 'Marks the game final, stops the timecode, and takes you to exports.',
+    confirmLabel: 'End game',
+    danger: true,
+    onConfirm: endGame,
+  });
+}
 
 function bindGlobal() {
   document.addEventListener('click', onClick, true);
 
   document.addEventListener('pointerdown', (e) => {
     const periodBtn = e.target.closest('[data-action="cycle-period"]');
-    if (!periodBtn) return;
-    longPressed = false;
-    pressTimer = setTimeout(() => {
-      longPressed = true;
-      cyclePeriod(-1);
-    }, 550);
+    if (periodBtn) {
+      longPressed = false;
+      pressTimer = setTimeout(() => {
+        longPressed = true;
+        cyclePeriod(-1);
+      }, 550);
+    }
+
+    const leftBtn = e.target.closest('#hdr-left');
+    if (leftBtn && leftBtn.dataset.action === 'open-drawer') {
+      menuLongPressed = false;
+      menuTimer = setTimeout(() => {
+        menuLongPressed = true;
+        longPressMenu();
+      }, 600);
+    }
   });
 
   ['pointerup', 'pointercancel', 'pointerleave'].forEach((evt) =>
     document.addEventListener(evt, () => {
       if (pressTimer) clearTimeout(pressTimer);
+      if (menuTimer) clearTimeout(menuTimer);
       pressTimer = null;
+      menuTimer = null;
     })
   );
 
@@ -2285,10 +2358,6 @@ function bindGlobal() {
     }
   });
 
-  document.addEventListener('change', (e) => {
-    if (e.target.id === 'rf-sport') fillReportActions();
-  });
-
   document.addEventListener('submit', (e) => {
     if (e.target.id === 'newgame-form') {
       e.preventDefault();
@@ -2299,9 +2368,14 @@ function bindGlobal() {
   window.addEventListener('online', () => { renderQueueState(); flushQueue(); });
   window.addEventListener('offline', renderQueueState);
 
+  window.addEventListener('popstate', (e) => {
+    const v = e.state?.view || resolveInitialView();
+    S.view = v;
+    render();
+  });
+
   document.addEventListener('visibilitychange', () => {
     if (S.view === 'receiver') startPolling();
-    if (!document.hidden && settings.wake_lock) requestWakeLock();
   });
 
   document.addEventListener('keydown', (e) => {
@@ -2313,8 +2387,10 @@ async function onClick(e) {
   const navRow = e.target.closest('[data-nav]');
   if (navRow && navRow.dataset.nav) {
     closeDrawer();
-    if (navRow.dataset.nav === 'tracker' && !S.game) { go('games'); return; }
-    go(navRow.dataset.nav);
+    const target = navRow.dataset.nav;
+    if (target === 'practice') { openPracticePicker(); return; }
+    if (target === 'tracker' && !S.game) { go('games'); return; }
+    go(target);
     return;
   }
 
@@ -2323,26 +2399,29 @@ async function onClick(e) {
   const action = el.dataset.action;
 
   switch (action) {
-    case 'hdr-left':
-      if (NAV_STACK.length > 1) back(); else openDrawer();
+    case 'open-drawer':
+      if (menuLongPressed) { menuLongPressed = false; break; }
+      openDrawer();
       break;
 
-    case 'open-drawer': openDrawer(); break;
     case 'close-drawer': closeDrawer(); break;
+    case 'back': back(); break;
+    case 'hdr-left': break;
+
     case 'open-sheet': openSheet(); break;
     case 'close-sheet': closeSheet(); break;
     case 'new-game': go('newgame'); break;
     case 'resume-game': go('tracker'); break;
 
     case 'practice': openPracticePicker(); break;
-    case 'practice-start': closeModal(); enterPractice(el.dataset.sport); break;
+    case 'practice-start': enterPractice(el.dataset.sport); break;
     case 'exit-practice': await exitPractice(); break;
 
     case 'open-game': {
-      if (isPractice()) S.practice = false;
       const id = el.dataset.id;
       try {
         await loadGame(id);
+        S.practice = false;
         go(S.view === 'receiver' ? 'receiver' : 'tracker');
       } catch (err) {
         toast(err.message || 'Could not open game');
@@ -2350,11 +2429,18 @@ async function onClick(e) {
       break;
     }
 
-    case 'delete-game': askDeleteGame(el.dataset.id); break;
+    case 'delete-game':
+      askDeleteGame(el.dataset.id);
+      break;
 
-    case 'set-team': S.team = el.dataset.team; render(); break;
-    case 'swap-sides': swapSides(); break;
+    case 'set-team':
+      S.team = el.dataset.team;
+      vibrate(8);
+      render();
+      break;
+
     case 'set-rating': S.rating = Number(el.dataset.rating); vibrate(8); render(); break;
+
     case 'set-subject': {
       const tag = el.dataset.subject;
       S.subject = S.subject === tag ? 'PLAYER' : tag;
@@ -2369,6 +2455,7 @@ async function onClick(e) {
       break;
 
     case 'period-step': cyclePeriod(Number(el.dataset.dir)); refreshSheet(); break;
+    case 'down-step': cycleDown(Number(el.dataset.dir)); break;
 
     case 'log':
       closeSheet();
@@ -2382,34 +2469,41 @@ async function onClick(e) {
       const prev = S.team;
       S.team = team;
       closeSheet();
-      const first = actionsFor(S.game?.sport)[0];
-      await logEvent(first?.type || 'SCORE', first?.points || 1);
+      const a = findAction(S.game.sport, 'SCORE');
+      await logEvent('SCORE', a.points || 1);
       S.team = prev;
       break;
     }
 
     case 'open-keypad': closeSheet(); openKeypad(); break;
-
     case 'kp-team': KP.team = el.dataset.team; KP.value = ''; renderKeypad(); break;
-    case 'kp-digit': {
+    case 'kp-digit':
       if (KP.value.length < 3) KP.value += el.dataset.d;
       renderKeypad();
       break;
-    }
     case 'kp-clear': KP.value = ''; renderKeypad(); break;
-    case 'kp-ok': {
-      const value = KP.value === '' ? (KP.team === 'A' ? S.game.score_a : S.game.score_b) : Number(KP.value);
-      setScore(KP.team, value);
-      closeModal();
+    case 'kp-ok': await applyKeypad(); break;
+    case 'kp-period': {
+      const p = el.dataset.p;
+      S.game.period = p;
+      patchGame({ period: p }, { silent: true });
+      renderKeypad();
+      const pill = $('#period-pill');
+      if (pill) pill.textContent = p;
       break;
     }
-    case 'kp-period': setPeriod(el.dataset.p); renderKeypad(); break;
-    case 'kp-down': patchGame({ down_state: el.dataset.d }, { silent: true, noRender: true }); renderKeypad(); break;
+    case 'kp-down': {
+      const d = el.dataset.d;
+      S.game.down_state = d;
+      patchGame({ down_state: d }, { silent: true });
+      renderKeypad();
+      break;
+    }
 
     case 'set-mode':
       settings.capture_mode = el.dataset.mode;
       saveSettings();
-      if (S.game) patchGame({ capture_mode: settings.capture_mode }, { silent: true, noRender: true });
+      if (S.game && !S.practice) patchGame({ capture_mode: settings.capture_mode }, { silent: true });
       refreshSheet();
       render();
       break;
@@ -2417,19 +2511,19 @@ async function onClick(e) {
     case 'set-camera':
       settings.camera_name = el.dataset.camera;
       saveSettings();
-      if (S.game) patchGame({ camera_name: settings.camera_name }, { silent: true, noRender: true });
+      if (S.game && !S.practice) patchGame({ camera_name: settings.camera_name }, { silent: true });
       refreshSheet();
       render();
       break;
 
     case 'add-camera': {
-      const input = $('#new-cam') || $('#custom-cam');
+      const input = $('#custom-cam');
       const name = input?.value?.trim();
       if (!name) { toast('Enter a camera name'); break; }
       if (!settings.cameras.includes(name)) settings.cameras.push(name);
       settings.camera_name = name;
       saveSettings();
-      if (S.game) patchGame({ camera_name: name }, { silent: true, noRender: true });
+      if (S.game && !S.practice) patchGame({ camera_name: name }, { silent: true });
       toast('Camera added');
       render();
       break;
@@ -2438,58 +2532,58 @@ async function onClick(e) {
     case 'rename-camera': {
       const idx = Number(el.dataset.index);
       const old = settings.cameras[idx];
-      if (!old) break;
       openModal(`
         <h2>Rename camera</h2>
-        <div class="field" style="margin-top:12px">
-          <input id="rename-cam-input" value="${esc(old)}" />
-        </div>
+        <div class="field"><label>Name</label><input id="rename-input" value="${esc(old)}" /></div>
         <div class="modal-actions">
           <button class="btn ghost" data-action="modal-cancel">Cancel</button>
-          <button class="btn amber" id="rename-cam-ok">Save</button>
+          <button class="btn amber" id="rename-ok">Save</button>
         </div>
       `);
-      $('#rename-cam-ok').onclick = () => {
-        const next = $('#rename-cam-input')?.value?.trim();
+      $('#rename-ok').onclick = () => {
+        const next = $('#rename-input')?.value?.trim();
         if (!next) { toast('Name required'); return; }
         settings.cameras[idx] = next;
         if (settings.camera_name === old) settings.camera_name = next;
         saveSettings();
-        if (S.game && S.game.camera_name === old) patchGame({ camera_name: next }, { silent: true, noRender: true });
         closeModal();
         render();
+        toast('Camera renamed');
       };
       break;
     }
 
     case 'delete-camera': {
       const idx = Number(el.dataset.index);
-      const name = settings.cameras[idx];
       if (settings.cameras.length <= 1) { toast('Keep at least one camera'); break; }
-      settings.cameras.splice(idx, 1);
-      if (settings.camera_name === name) settings.camera_name = settings.cameras[0];
+      const removed = settings.cameras.splice(idx, 1)[0];
+      if (settings.camera_name === removed) settings.camera_name = settings.cameras[0];
       saveSettings();
       render();
+      toast('Camera removed');
       break;
     }
 
     case 'auto-sync':
       settings.camera_offset_ms = 0;
       saveSettings();
-      if (S.game) patchGame({ camera_offset_ms: 0 }, { silent: true, noRender: true });
+      if (S.game && !S.practice) patchGame({ camera_offset_ms: 0 }, { silent: true });
       updateClocks();
       refreshSheet();
       toast('Synced to device clock');
       break;
 
     case 'apply-manual-tc': applyManualTc($('#manual-tc')?.value); break;
-    case 'nudge': nudgeTimecode({ ms: Number(el.dataset.ms || 0), frames: Number(el.dataset.frames || 0) }); break;
+
+    case 'nudge':
+      nudgeTimecode({ ms: Number(el.dataset.ms || 0), frames: Number(el.dataset.frames || 0) });
+      break;
 
     case 'set-fps': {
       settings.timecode_fps = Number(el.dataset.fps);
       if (!isDropFrameRate(settings.timecode_fps)) settings.drop_frame = 0;
       saveSettings();
-      if (S.game) patchGame({ timecode_fps: settings.timecode_fps, drop_frame: settings.drop_frame }, { silent: true, noRender: true });
+      if (S.game && !S.practice) patchGame({ timecode_fps: settings.timecode_fps, drop_frame: settings.drop_frame }, { silent: true });
       updateClocks();
       refreshSheet();
       render();
@@ -2499,13 +2593,14 @@ async function onClick(e) {
     case 'set-df':
       settings.drop_frame = Number(el.dataset.df);
       saveSettings();
-      if (S.game) patchGame({ drop_frame: settings.drop_frame }, { silent: true, noRender: true });
+      if (S.game && !S.practice) patchGame({ drop_frame: settings.drop_frame }, { silent: true });
       updateClocks();
       refreshSheet();
       render();
       break;
 
     case 'toggle-wake': await toggleWakeLock(); break;
+
     case 'toggle-flash':
       settings.flash = !settings.flash;
       saveSettings();
@@ -2514,25 +2609,40 @@ async function onClick(e) {
 
     case 'export': await runExport(el.dataset.kind); break;
 
+    case 'export-mode':
+      S.exportMode = el.dataset.mode;
+      render();
+      break;
+
     case 'end-game':
       closeSheet();
       confirmModal({
         title: 'End this game?',
-        body: 'The game is marked final and the timecode stops. You can still export everything, or reopen it later.',
+        body: 'The game is marked final, the timecode stops, and you go to exports.',
         confirmLabel: 'End game',
         danger: true,
         onConfirm: endGame,
       });
       break;
 
-    case 'reopen-game': closeSheet(); await reopenGame(); break;
+    case 'reopen-game':
+      closeSheet();
+      await reopenGame();
+      break;
 
-    case 'rc-filter': S.receiverFilter = el.dataset.filter; render(); break;
+    case 'rc-filter':
+      S.receiverFilter = el.dataset.filter;
+      render();
+      break;
 
     case 'copy-tc': {
       const tc = el.dataset.tc || '';
-      try { await navigator.clipboard.writeText(tc); toast(`Copied ${tc}`); }
-      catch { toast(tc); }
+      try {
+        await navigator.clipboard.writeText(tc);
+        toast(`Copied ${tc}`);
+      } catch {
+        toast(tc);
+      }
       break;
     }
 
@@ -2544,20 +2654,21 @@ async function onClick(e) {
         body: 'Every game and every event will be permanently deleted from the database. Rosters are kept.',
         confirmLabel: 'Continue',
         danger: true,
-        onConfirm: () => confirmModal({
-          title: 'Step 2 of 2 — final confirmation',
-          body: 'This is irreversible. All games and events will be gone.',
-          confirmLabel: 'Wipe all data',
-          danger: true,
-          onConfirm: async () => {
-            const data = await api('/global-report/reset?confirm=WIPE_ALL_DATA', { method: 'DELETE' });
-            S.game = null;
-            S.events = [];
-            saveJson(LS.gameId, null);
-            toast(`Deleted ${data.deleted_games} games, ${data.deleted_events} events`);
-            go('home');
-          },
-        }),
+        onConfirm: () =>
+          confirmModal({
+            title: 'Step 2 of 2 — final confirmation',
+            body: 'This is irreversible. All games and events will be gone.',
+            confirmLabel: 'Wipe all data',
+            danger: true,
+            onConfirm: async () => {
+              const data = await api('/global-report/reset?confirm=WIPE_ALL_DATA', { method: 'DELETE' });
+              S.game = null;
+              S.events = [];
+              saveJson(LS.gameId, null);
+              toast(`Deleted ${data.deleted_games} games, ${data.deleted_events} events`);
+              go('games');
+            },
+          }),
       });
       break;
     }
@@ -2582,18 +2693,18 @@ async function onClick(e) {
     }
 
     case 'modal-cancel': closeModal(); break;
+
     default: break;
   }
 }
 
 /* ---------------------------------------------------------
-   29. Boot
+   Boot
    --------------------------------------------------------- */
 
 async function boot() {
   S.view = resolveInitialView();
-  NAV_STACK.length = 0;
-  NAV_STACK.push(S.view);
+  history.replaceState({ view: S.view, depth: 0 }, '', location.href);
 
   bindGlobal();
   renderQueueState();
@@ -2609,9 +2720,11 @@ async function boot() {
   setInterval(flushQueue, 12000);
 
   if (settings.wake_lock) {
-    requestWakeLock();
-    const once = () => { requestWakeLock(); document.removeEventListener('pointerdown', once); };
-    document.addEventListener('pointerdown', once);
+    toggleWakeLock(true).catch(() => {});
+    document.addEventListener('pointerdown', function once() {
+      if (settings.wake_lock && !S.wakeLockSentinel) toggleWakeLock(true).catch(() => {});
+      document.removeEventListener('pointerdown', once);
+    });
   }
 
   if ('serviceWorker' in navigator) {
