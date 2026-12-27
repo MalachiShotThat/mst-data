@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
 <title>MST Live</title>
 
-<!-- iOS Safari standalone PWA -->
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -28,14 +27,13 @@
     <button class="icon-btn" id="hdr-left" data-action="hdr-left" aria-label="Menu">
       <span class="burger"><span></span><span></span><span></span></span>
     </button>
-    <h1 id="page-title">My games</h1>
+    <h1 id="page-title">MST Live</h1>
     <button class="new-pill" id="hdr-new" data-action="new-game"><span class="plus">+</span> New</button>
   </header>
 
   <main id="view" class="view"></main>
 </div>
 
-<!-- ============ Slide-out drawer ============ -->
 <aside id="drawer" class="drawer" aria-hidden="true">
   <div class="drawer-top">
     <span class="drawer-brand">MST Live</span>
@@ -51,6 +49,10 @@
   </div>
 
   <nav class="drawer-nav" id="drawer-nav">
+    <button class="nav-row" data-nav="home">
+      <span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 10v9h12v-9"/></svg></span>
+      Home
+    </button>
     <button class="nav-row" data-nav="tracker">
       <span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3.2"/></svg></span>
       Live Tracker
@@ -80,36 +82,5 @@
       Cameras &amp; Settings
     </button>
     <button class="nav-row" data-nav="exports">
-      <span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M12 4v10M8 11l4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span>
-      Exports
-    </button>
-  </nav>
-
-  <div class="drawer-foot">
-    <div id="sync-state" class="sync-state">Online</div>
-    <div id="queue-state" class="queue-state">Queue empty</div>
-  </div>
-</aside>
-<div id="scrim" class="scrim" data-action="close-drawer"></div>
-
-<!-- ============ Bottom sheet ============ -->
-<div id="sheet" class="sheet" aria-hidden="true">
-  <div class="sheet-head">
-    <span class="sheet-grip"></span>
-    <button class="icon-btn" data-action="close-sheet" aria-label="Close">× CLOSE</button>
-  </div>
-  <div class="sheet-body" id="sheet-body"></div>
-</div>
-<div id="sheet-scrim" class="scrim" data-action="close-sheet"></div>
-
-<!-- ============ Modal / flash / toast / print ============ -->
-<div id="modal" class="modal" aria-hidden="true">
-  <div class="modal-card" id="modal-card"></div>
-</div>
-<div id="flash" class="flash-overlay"></div>
-<div id="toast" class="toast" role="status" aria-live="polite"></div>
-<div id="print" class="print-root"></div>
-
-<script src="/app.js" defer></script>
-</body>
-</html>
+      <span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M12 4v10M8 11l4 4
+$$
