@@ -1,10 +1,10 @@
-/* MST Data — minimal offline shell worker.
+/* MST Live — minimal offline shell worker.
    Strategy:
    - App shell (HTML/CSS/JS/manifest/icons): stale-while-revalidate
    - /api/*: network only (never cached — live data must be fresh)
 */
 
-const CACHE = 'mst-data-v1';
+const CACHE = 'mst-live-v2';
 
 const SHELL = [
   '/',
