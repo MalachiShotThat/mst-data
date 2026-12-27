@@ -312,7 +312,6 @@ function wallClock(epochMs) {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-/* Timecode freezes once the game is completed. */
 function tcAnchorMs() {
   if (!S.game || S.game.status !== 'completed') return null;
   const last = S.events.reduce((m, e) => Math.max(m, Number(e.epoch_ms) || 0), 0);
@@ -334,7 +333,7 @@ const isFinal = () => !!S.game && S.game.status === 'completed';
    --------------------------------------------------------- */
 
 const S = {
-  view: 'games',
+  view: 'home',
   game: null,
   events: [],
   rosters: [],
@@ -351,11 +350,14 @@ const S = {
   newRowIds: new Set(),
   reportEvents: [],
   wakeLockSentinel: null,
+  practice: false,
+  practiceSport: 'Football',
 };
 
-const NAV_STACK = ['games'];
+const NAV_STACK = ['home'];
 
 const VIEW_TITLES = {
+  home: 'MST Live',
   tracker: 'Live Tracker',
   receiver: 'Live Receiver',
   games: 'My games',
@@ -367,6 +369,8 @@ const VIEW_TITLES = {
 };
 
 const KP = { team: 'A', value: '' };
+
+const isPractice = () => S.practice;
 
 /* ---------------------------------------------------------
    6. Small UI utilities
@@ -434,7 +438,7 @@ function askDeleteGame(id) {
         saveJson(LS.gameId, null);
       }
       toast('Game deleted');
-      if (S.view === 'tracker' || S.view === 'receiver') go('games');
+      if (S.view === 'tracker' || S.view === 'receiver') go('home');
       else render();
     },
   });
@@ -469,17 +473,17 @@ function resolveInitialView() {
   const explicit = params.get('view');
   if (explicit && VIEW_TITLES[explicit]) return explicit;
   if (location.hostname.startsWith('livedata.')) return 'receiver';
-  return 'games';
+  return 'home';
 }
 
 function go(view, { push = true } = {}) {
-  if (!VIEW_TITLES[view]) view = 'games';
+  if (!VIEW_TITLES[view]) view = 'home';
   S.view = view;
   if (push && NAV_STACK[NAV_STACK.length - 1] !== view) NAV_STACK.push(view);
 
   const url = new URL(location.href);
   url.searchParams.set('view', view);
-  if (S.game && (view === 'tracker' || view === 'receiver')) url.searchParams.set('game', S.game.id);
+  if (S.game && !isPractice() && (view === 'tracker' || view === 'receiver')) url.searchParams.set('game', S.game.id);
   else url.searchParams.delete('game');
   history.replaceState({}, '', url);
 
@@ -489,7 +493,7 @@ function go(view, { push = true } = {}) {
 
 function back() {
   if (NAV_STACK.length > 1) NAV_STACK.pop();
-  const view = NAV_STACK[NAV_STACK.length - 1] || 'games';
+  const view = NAV_STACK[NAV_STACK.length - 1] || 'home';
   S.view = view;
   const url = new URL(location.href);
   url.searchParams.set('view', view);
@@ -499,7 +503,79 @@ function back() {
 }
 
 /* ---------------------------------------------------------
-   8. Data loading
+   8. Practice mode
+   --------------------------------------------------------- */
+
+function practiceGame(sport) {
+  const now = new Date().toISOString();
+  return {
+    id: 'practice',
+    sport,
+    title: 'Practice',
+    location: 'Practice board',
+    start_datetime: now,
+    team_a_name: 'TEAM A',
+    team_b_name: 'TEAM B',
+    score_a: 0,
+    score_b: 0,
+    period: periodSequence(sport)[0],
+    down_state: isFootball(sport) ? '1ST' : null,
+    camera_name: settings.camera_name,
+    capture_mode: settings.capture_mode,
+    status: 'active',
+    camera_offset_ms: Number(settings.camera_offset_ms) || 0,
+    timecode_fps: settings.timecode_fps,
+    drop_frame: settings.drop_frame,
+    roster_a_id: null,
+    roster_b_id: null,
+    created_at: now,
+    updated_at: now,
+  };
+}
+
+function enterPractice(sport) {
+  S.practice = true;
+  S.practiceSport = sport || 'Football';
+  S.game = practiceGame(S.practiceSport);
+  S.events = [];
+  S.lastEvent = null;
+  S.lastEpoch = 0;
+  S.team = 'A';
+  S.jersey = 0;
+  S.rating = 3;
+  S.subject = 'PLAYER';
+  vibrate(20);
+  go('tracker');
+  toast('Practice — nothing is saved');
+}
+
+async function exitPractice() {
+  S.practice = false;
+  S.game = null;
+  S.events = [];
+  S.lastEvent = null;
+  S.lastEpoch = 0;
+  const id = loadJson(LS.gameId, null);
+  if (id) {
+    try { await loadGame(id); } catch { /* ignore */ }
+  }
+  go('home');
+  toast('Practice ended');
+}
+
+function openPracticePicker() {
+  openModal(`
+    <h2>Practice board</h2>
+    <p>Nothing is saved and no data is sent to the server. Pick a sport to warm up.</p>
+    <div class="kp-periods" style="gap:8px">
+      ${SPORTS.map((s) => `<button data-action="practice-start" data-sport="${esc(s)}">${esc(s)}</button>`).join('')}
+    </div>
+    <button class="btn ghost block" data-action="modal-cancel" style="margin-top:16px">Cancel</button>
+  `);
+}
+
+/* ---------------------------------------------------------
+   9. Data loading
    --------------------------------------------------------- */
 
 async function loadRosters() {
@@ -559,7 +635,6 @@ function playerForJersey(jersey) {
   return roster.players.find((p) => String(p.jersey) === key) || null;
 }
 
-/* Display order — flip swaps sides without touching stored data. */
 function orderedTeams() {
   const g = S.game || {};
   const a = { key: 'A', name: g.team_a_name || 'Team A', score: Number(g.score_a) || 0 };
@@ -568,7 +643,7 @@ function orderedTeams() {
 }
 
 /* ---------------------------------------------------------
-   9. Rendering shell
+   10. Rendering shell
    --------------------------------------------------------- */
 
 function render() {
@@ -576,7 +651,7 @@ function render() {
   if (title) title.textContent = VIEW_TITLES[S.view] || 'MST Live';
 
   const newBtn = $('#hdr-new');
-  if (newBtn) newBtn.hidden = S.view !== 'games';
+  if (newBtn) newBtn.hidden = !(S.view === 'games' || S.view === 'home');
 
   const left = $('#hdr-left');
   if (left) {
@@ -597,6 +672,7 @@ function render() {
   if (!view) return;
 
   switch (S.view) {
+    case 'home': view.innerHTML = homeView(); break;
     case 'tracker': view.innerHTML = trackerView(); break;
     case 'receiver': view.innerHTML = receiverView(); break;
     case 'newgame': view.innerHTML = newGameView(); break;
@@ -611,6 +687,7 @@ function render() {
 }
 
 function afterRender() {
+  if (S.view === 'home') refreshHome();
   if (S.view === 'games') refreshGames();
   if (S.view === 'report') refreshReport();
   if (S.view === 'tracker') updateJerseyUi();
@@ -624,8 +701,103 @@ function afterRender() {
 }
 
 /* ---------------------------------------------------------
-   10. View — My games
+   11. View — Home
    --------------------------------------------------------- */
+
+function homeView() {
+  const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+
+  return `
+    <div class="home">
+      <div class="home-hero">
+        <div class="home-brand">MST Live</div>
+        <div class="home-sub">${esc(today)}</div>
+      </div>
+
+      <div id="home-resume"></div>
+
+      <div class="home-grid">
+        <button class="home-tile amber" data-action="new-game">
+          <span class="home-tile-ico">＋</span>
+          <span class="home-tile-label">New game</span>
+          <span class="home-tile-sub">Set up a shoot</span>
+        </button>
+        <button class="home-tile green" data-action="practice">
+          <span class="home-tile-ico">◎</span>
+          <span class="home-tile-label">Practice</span>
+          <span class="home-tile-sub">Nothing saved</span>
+        </button>
+        <button class="home-tile blue" data-action="nav" data-nav="receiver">
+          <span class="home-tile-ico">▣</span>
+          <span class="home-tile-label">Receiver</span>
+          <span class="home-tile-sub">Live board</span>
+        </button>
+        <button class="home-tile" data-action="nav" data-nav="report">
+          <span class="home-tile-ico">▤</span>
+          <span class="home-tile-label">Report</span>
+          <span class="home-tile-sub">All games</span>
+        </button>
+      </div>
+
+      <div class="section-label">Recent</div>
+      <div id="home-recent"><div class="empty">Loading…</div></div>
+    </div>
+  `;
+}
+
+async function refreshHome() {
+  const resume = $('#home-resume');
+  const recent = $('#home-recent');
+  if (!resume || !recent) return;
+
+  if (S.game && S.game.status === 'active' && !isPractice()) {
+    const g = S.game;
+    resume.innerHTML = `
+      <button class="resume-card" data-action="resume-game">
+        <div class="resume-top">
+          <span class="live-dot"><i></i>LIVE</span>
+          <span class="resume-period">${esc(g.period || '')}${isFootball(g.sport) && g.down_state ? ' · ' + esc(g.down_state) : ''}</span>
+        </div>
+        <div class="resume-title">${esc(g.team_a_name)} vs ${esc(g.team_b_name)}</div>
+        <div class="resume-score">${Number(g.score_a) || 0} <span>–</span> ${Number(g.score_b) || 0}</div>
+        <div class="resume-cta">Tap to resume →</div>
+      </button>`;
+  } else {
+    resume.innerHTML = '';
+  }
+
+  try {
+    const data = await api('/games');
+    const games = (data.games || []).slice(0, 3);
+    recent.innerHTML = games.length
+      ? games.map(gameCardHtml).join('')
+      : `<div class="empty">No games yet.<br />Tap <b>New game</b> to set one up.</div>`;
+  } catch (err) {
+    recent.innerHTML = `<div class="empty">Could not load games.<br />${esc(err.message)}</div>`;
+  }
+}
+
+/* ---------------------------------------------------------
+   12. View — My games
+   --------------------------------------------------------- */
+
+function gameCardHtml(g) {
+  return `
+    <div class="game-card" data-action="open-game" data-id="${esc(g.id)}">
+      <div class="gc-top">
+        <div class="gc-title">${esc(g.team_a_name)} vs ${esc(g.team_b_name)}</div>
+        <div class="gc-badge ${g.status === 'active' ? 'live' : ''}">${Number(g.event_count) || 0} tags</div>
+      </div>
+      <div class="gc-mid">${esc(formatDate(g.start_datetime))} · ${esc(formatTime(g.start_datetime))} · ${esc(g.sport)}</div>
+      <div class="gc-bot">
+        <span>${esc(g.location || 'No location')} · ${g.status === 'active' ? 'Active' : 'Final'}</span>
+        ${g.status === 'active' ? '<i class="dot live"></i>' : ''}
+      </div>
+      <button class="gc-del" data-action="delete-game" data-id="${esc(g.id)}" aria-label="Delete game">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>
+      </button>
+    </div>`;
+}
 
 function gamesView() {
   return `<div id="games-list"><div class="empty">Loading games…</div></div>`;
@@ -645,25 +817,9 @@ async function refreshGames() {
       return;
     }
 
-    const card = (g) => `
-      <div class="game-card" data-action="open-game" data-id="${esc(g.id)}">
-        <div class="gc-top">
-          <div class="gc-title">${esc(g.team_a_name)} vs ${esc(g.team_b_name)}</div>
-          <div class="gc-badge ${g.status === 'active' ? 'live' : ''}">${Number(g.event_count) || 0} tags</div>
-        </div>
-        <div class="gc-mid">${esc(formatDate(g.start_datetime))} · ${esc(formatTime(g.start_datetime))} · ${esc(g.sport)}</div>
-        <div class="gc-bot">
-          <span>${esc(g.location || 'No location')} · ${g.status === 'active' ? 'Active' : 'Final'}</span>
-          ${g.status === 'active' ? '<i class="dot live"></i>' : ''}
-        </div>
-        <button class="gc-del" data-action="delete-game" data-id="${esc(g.id)}" aria-label="Delete game">
-          <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>
-        </button>
-      </div>`;
-
     host.innerHTML = `
-      ${active.length ? `<div class="section-label">Active</div>${active.map(card).join('')}` : ''}
-      ${past.length ? `<div class="section-label">Past</div>${past.map(card).join('')}` : ''}
+      ${active.length ? `<div class="section-label">Active</div>${active.map(gameCardHtml).join('')}` : ''}
+      ${past.length ? `<div class="section-label">Past</div>${past.map(gameCardHtml).join('')}` : ''}
     `;
   } catch (err) {
     host.innerHTML = `<div class="empty">Could not load games.<br />${esc(err.message)}</div>`;
@@ -685,7 +841,7 @@ function formatTime(iso) {
 }
 
 /* ---------------------------------------------------------
-   11. View — New game
+   13. View — New game
    --------------------------------------------------------- */
 
 function newGameView() {
@@ -783,7 +939,7 @@ async function submitNewGame(form) {
 }
 
 /* ---------------------------------------------------------
-   12. View — Live Tracker
+   14. View — Live Tracker
    --------------------------------------------------------- */
 
 function trackerView() {
@@ -792,7 +948,7 @@ function trackerView() {
       <div class="empty">
         No active game selected.<br /><br />
         <button class="btn amber sm" data-action="new-game">Create a game</button>
-        <button class="btn ghost sm" data-action="nav" data-nav="games" style="margin-left:6px">My games</button>
+        <button class="btn ghost sm" data-action="practice" style="margin-left:6px">Practice</button>
       </div>`;
   }
 
@@ -803,6 +959,12 @@ function trackerView() {
 
   return `
     <div class="tracker">
+      ${isPractice() ? `
+        <div class="practice-banner">
+          <span>PRACTICE · ${esc(g.sport)} · nothing saved</span>
+          <button data-action="exit-practice">EXIT</button>
+        </div>` : ''}
+
       <div class="tk-top">
         <button class="pill set" data-action="open-keypad">SET</button>
 
@@ -898,7 +1060,7 @@ function updateJerseyUi() {
 }
 
 /* ---------------------------------------------------------
-   13. Instant score / period updates
+   15. Instant score / period updates
    --------------------------------------------------------- */
 
 function paintScore(teamKey) {
@@ -943,7 +1105,7 @@ function setScore(teamKey, value) {
 }
 
 /* ---------------------------------------------------------
-   14. Logging events
+   16. Logging events
    --------------------------------------------------------- */
 
 async function logEvent(actionType, points) {
@@ -993,6 +1155,8 @@ async function logEvent(actionType, points) {
   }
   paintStatus();
 
+  if (isPractice()) return;
+
   try {
     const data = await api('/events', { method: 'POST', body });
     if (data.queued) { toast('Queued offline'); return; }
@@ -1030,6 +1194,8 @@ async function undoLast() {
   S.lastEvent = S.events.length ? S.events[S.events.length - 1] : null;
   paintStatus();
 
+  if (isPractice()) { toast('Undone'); return; }
+
   try {
     const data = await api(`/events/${encodeURIComponent(target.id)}`, { method: 'DELETE' });
     if (data.game) {
@@ -1044,13 +1210,16 @@ async function undoLast() {
 }
 
 /* ---------------------------------------------------------
-   15. Game mutations
+   17. Game mutations
    --------------------------------------------------------- */
 
 async function patchGame(patch, { silent = false, noRender = false } = {}) {
   if (!S.game) return;
   S.game = { ...S.game, ...patch };
   if (!noRender) render();
+
+  if (isPractice()) return;
+
   try {
     const data = await api(`/games/${encodeURIComponent(S.game.id)}`, { method: 'PATCH', body: patch });
     if (data.game && !noRender) {
@@ -1071,6 +1240,7 @@ function swapSides() {
 
 async function endGame() {
   if (!S.game) return;
+  if (isPractice()) { toast('Practice ended'); await exitPractice(); return; }
   await patchGame({ status: 'completed' }, { silent: true });
   toast('Game ended — timecode stopped');
   go('exports');
@@ -1084,7 +1254,7 @@ async function reopenGame() {
 }
 
 /* ---------------------------------------------------------
-   16. Score keypad (SET)
+   18. Score keypad (SET)
    --------------------------------------------------------- */
 
 function openKeypad() {
@@ -1138,7 +1308,7 @@ function renderKeypad() {
 }
 
 /* ---------------------------------------------------------
-   17. Bottom sheet
+   19. Bottom sheet
    --------------------------------------------------------- */
 
 function openSheet() {
@@ -1267,11 +1437,11 @@ function refreshSheet() {
 }
 
 /* ---------------------------------------------------------
-   18. Live Receiver
+   20. Live Receiver
    --------------------------------------------------------- */
 
 function receiverView() {
-  if (!S.game) {
+  if (!S.game || isPractice()) {
     return `
       <div class="empty">
         No game selected for the receiver board.<br /><br />
@@ -1426,7 +1596,7 @@ function setLive(isLive) {
 
 function startPolling() {
   stopPolling();
-  if (!S.game) return;
+  if (!S.game || isPractice()) return;
   S.pollTimer = setInterval(pollOnce, document.hidden ? POLL_MS_HIDDEN : POLL_MS);
   pollOnce();
 }
@@ -1437,7 +1607,7 @@ function stopPolling() {
 }
 
 async function pollOnce() {
-  if (!S.game || S.view !== 'receiver') return;
+  if (!S.game || S.view !== 'receiver' || isPractice()) return;
   try {
     const data = await api(`/games/${encodeURIComponent(S.game.id)}/events?after=${S.lastEpoch}`);
     setLive(true);
@@ -1466,7 +1636,7 @@ async function pollOnce() {
 }
 
 /* ---------------------------------------------------------
-   19. View — Global report
+   21. View — Global report
    --------------------------------------------------------- */
 
 function reportView() {
@@ -1600,7 +1770,7 @@ async function refreshReport() {
 }
 
 /* ---------------------------------------------------------
-   20. View — Rosters
+   22. View — Rosters
    --------------------------------------------------------- */
 
 function rostersView() {
@@ -1676,7 +1846,7 @@ async function saveRosterFromForm() {
 }
 
 /* ---------------------------------------------------------
-   21. View — Cameras & Settings
+   23. View — Cameras & Settings
    --------------------------------------------------------- */
 
 function camerasView() {
@@ -1749,7 +1919,7 @@ function camerasView() {
 }
 
 /* ---------------------------------------------------------
-   22. View — Exports
+   24. View — Exports
    --------------------------------------------------------- */
 
 function exportsView() {
@@ -1792,7 +1962,7 @@ function exportsView() {
 }
 
 /* ---------------------------------------------------------
-   23. Export builders
+   25. Export builders
    --------------------------------------------------------- */
 
 function resolveColor(ev) {
@@ -2013,7 +2183,7 @@ async function runExport(kind) {
 }
 
 /* ---------------------------------------------------------
-   24. Wake lock
+   26. Wake lock
    --------------------------------------------------------- */
 
 async function requestWakeLock() {
@@ -2041,7 +2211,7 @@ async function toggleWakeLock() {
 }
 
 /* ---------------------------------------------------------
-   25. Clock ticker
+   27. Clock ticker
    --------------------------------------------------------- */
 
 function updateClocks() {
@@ -2054,7 +2224,7 @@ function updateClocks() {
 }
 
 /* ---------------------------------------------------------
-   26. Global wiring
+   28. Global wiring
    --------------------------------------------------------- */
 
 function openDrawer() {
@@ -2162,8 +2332,14 @@ async function onClick(e) {
     case 'open-sheet': openSheet(); break;
     case 'close-sheet': closeSheet(); break;
     case 'new-game': go('newgame'); break;
+    case 'resume-game': go('tracker'); break;
+
+    case 'practice': openPracticePicker(); break;
+    case 'practice-start': closeModal(); enterPractice(el.dataset.sport); break;
+    case 'exit-practice': await exitPractice(); break;
 
     case 'open-game': {
+      if (isPractice()) S.practice = false;
       const id = el.dataset.id;
       try {
         await loadGame(id);
@@ -2206,8 +2382,8 @@ async function onClick(e) {
       const prev = S.team;
       S.team = team;
       closeSheet();
-      const pts = actionsFor(S.game?.sport)[0]?.points || 1;
-      await logEvent(actionsFor(S.game?.sport)[0]?.type || 'SCORE', pts);
+      const first = actionsFor(S.game?.sport)[0];
+      await logEvent(first?.type || 'SCORE', first?.points || 1);
       S.team = prev;
       break;
     }
@@ -2379,7 +2555,7 @@ async function onClick(e) {
             S.events = [];
             saveJson(LS.gameId, null);
             toast(`Deleted ${data.deleted_games} games, ${data.deleted_events} events`);
-            go('games');
+            go('home');
           },
         }),
       });
@@ -2411,7 +2587,7 @@ async function onClick(e) {
 }
 
 /* ---------------------------------------------------------
-   27. Boot
+   29. Boot
    --------------------------------------------------------- */
 
 async function boot() {
