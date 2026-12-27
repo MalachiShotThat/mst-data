@@ -1,39 +1,14 @@
-# ============================================================
-# MST Data — Cloudflare Pages + D1
-# ============================================================
-# Deploy target: Cloudflare Pages (GitHub integration or `wrangler pages deploy`)
-#
-#   1. Create the D1 database (if it does not already exist):
-#        npx wrangler d1 create mst-data
-#   2. Paste the returned database_id below.
-#   3. Bind it in the Pages dashboard as well:
-#        Workers & Pages -> your project -> Settings -> Functions -> D1 bindings
-#        Variable name: DB   Database: mst-data
-#   4. Deploy.
-#
-# NOTE: the `rosters`, `games` and `events` tables are pre-existing.
-#       This project connects to them and never creates or alters schema.
-# ============================================================
-
-name = "mst-data"
-pages_build_output_dir = "public"
+name = "livedata"
+main = "src/worker.js"
 compatibility_date = "2026-12-27"
-compatibility_flags = ["nodejs_compat"]
 
-# ---- D1 binding used by functions/api/[[path]].js as env.DB ----
-# Verified against the live database on this account:
-#   name: mst-data-db   tables: rosters, games, events
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "mst-data-db"
 database_id = "9d2a90bd-c53e-40e2-aba7-bf1a0dc995cd"
-
-# ---- Optional: pin the custom domain (configure in the Pages dashboard) ----
-# Production hostnames:
-#   data.malachishotthat.org      -> mobile Live Tracker / My games
-#   livedata.malachishotthat.org  -> desktop Live Receiver board
-#
-# Both serve the same build; app.js auto-routes on hostname.
-
-# ---- Local dev ----
-#   npx wrangler pages dev public --d1 DB=<database_id>
